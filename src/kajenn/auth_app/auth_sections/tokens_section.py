@@ -80,7 +80,7 @@ class TokensSection(RoutingClass):
 
     @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     def issue(self, body_data: dict | None = None) -> dict[str, Any]:
-        """Issue an access token: `body_data` holds `user` (an existing identity), `tags` (codes of existing tags, or "*" for every tag of the user) and optionally `expires_at` (POSIX time). The full gak_ key is in this answer only."""
+        """Issue an access token: `body_data` holds `user` (an existing identity), `tags` (codes of existing tags, or "*" for every tag of the user) and optionally `expires_at` (POSIX time). The full ``gak_`` key is in this answer only."""
         body = body_data or {}
         user = body.get("user")
         if not user:
