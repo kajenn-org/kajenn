@@ -14,7 +14,8 @@
 
 """The ``_auth/users`` section: user management over the application's ``AuthStore``.
 
-Every route asks ``auth_rule="AUTH_ADMIN"``. Routes, under ``/_auth/users/``:
+Every route asks ``auth_rule="AUTH_ADMIN"`` and answers on HTTP and as an MCP tool
+of ``/_auth/_meta/mcp``, named ``users.<route>`` (``ADMIN_CHANNELS``). Routes, under ``/_auth/users/``:
 
 - ``list`` — ``{"users": [record, ...]}``;
 - ``get(identity)`` — one record, or ``{"error": ...}`` when absent;
@@ -62,6 +63,8 @@ if TYPE_CHECKING:
 __all__ = ["UsersSection"]
 
 ADMIN_TAG = "AUTH_ADMIN"
+#: The faces of every management route: HTTP and the MCP tools of `_meta/mcp`.
+ADMIN_CHANNELS = "mcp,api"
 CREDENTIAL_FIELDS = ("password", "password_confirm", "password_hash")
 NEW_USER_DEFAULTS: dict[str, Any] = {
     "groups": [],
@@ -121,27 +124,28 @@ class UsersSection(RoutingClass):
         await self.application.server.forget_credentials_everywhere()
         return self.public_record(record)
 
-    @route(name="list", auth_rule=ADMIN_TAG)
+    @route(name="list", auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS)
     def user_list(self) -> dict[str, Any]:
-        """Every user record, ``password_hash`` stripped."""
+        """List every user: identity, email, tags, groups, primary_group, status. No password hash."""
         return {"users": [self.public_record(r) for r in self.store.user_list]}
 
-    @route(auth_rule=ADMIN_TAG)
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS)
     def get(self, identity: str = "") -> dict[str, Any]:
-        """One user record, ``password_hash`` stripped."""
+        """Read the user `identity`. No password hash. An unknown identity answers {"error": ...}."""
         record = self.store.get_user(identity)
         if record is None:
             return {"error": f"No such user: {identity}"}
         return self.public_record(record)
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     async def create_user(
         self, identity: str = "", body_data: dict | None = None
     ) -> dict[str, Any]:
-        """Create a new user from the body (fields + optional password/confirm).
-
-        Without a password the record carries no ``password_hash``: the user
-        does not enter with a password until ``set_password`` gives it one.
+        """Create the user `identity`. `body_data` holds the fields of the record: `email`, `tags` (codes
+        of existing tags, see tags.list), `groups`, `primary_group` (one of `groups`), `status`
+        (waiting, confirmed or banned; default confirmed), and `password` with an equal
+        `password_confirm`. Without a password the user cannot log in with a password until
+        users.set_password gives one. An existing identity answers {"error": ...}.
         """
         if not identity:
             return {"error": "Identity is required"}
@@ -161,9 +165,9 @@ class UsersSection(RoutingClass):
             record["password_hash"] = self.store.hash_password(password)
         return await self.save_record(record)
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     async def save(self, identity: str = "", body_data: dict | None = None) -> dict[str, Any]:
-        """Merge the body's fields over an existing record; ``password_hash`` untouched."""
+        """Change the user `identity`: the fields in `body_data` (`email`, `tags`, `groups`, `primary_group`, `status`) replace the current values; the other fields and the password stay."""
         record = self.store.get_user(identity)
         if record is None:
             return {"error": f"No such user: {identity}"}
@@ -173,11 +177,11 @@ class UsersSection(RoutingClass):
         record.update(self.metadata_of(body_data or {}))
         return await self.save_record(record)
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     async def set_password(
         self, identity: str = "", body_data: dict | None = None
     ) -> dict[str, Any]:
-        """Replace an existing user's password (plaintext in, hashed by the store)."""
+        """Set the password of the user `identity`: `body_data` holds `password` and an equal `password_confirm`."""
         record = self.store.get_user(identity)
         if record is None:
             return {"error": f"No such user: {identity}"}
@@ -190,9 +194,9 @@ class UsersSection(RoutingClass):
             return answer
         return {"identity": identity, "updated": True}
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     async def delete(self, identity: str = "") -> dict[str, Any]:
-        """Remove a user, its tokens and its login failures; the credential cache is emptied."""
+        """Delete the user `identity` with its tokens. The user cannot log in any more."""
         deleted = self.store.delete_user(identity)
         await self.application.remove_temporary_admin()
         await self.application.server.forget_credentials_everywhere()

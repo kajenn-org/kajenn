@@ -14,7 +14,8 @@
 
 """The ``_auth/tokens`` section: ``gak_`` tokens over the application's ``AuthStore``.
 
-Every route asks ``auth_rule="AUTH_ADMIN"``. Routes, under ``/_auth/tokens/``:
+Every route asks ``auth_rule="AUTH_ADMIN"`` and answers on HTTP and as an MCP tool
+of ``/_auth/_meta/mcp``, named ``tokens.<route>`` (``ADMIN_CHANNELS``). Routes, under ``/_auth/tokens/``:
 
 - ``list`` — ``{"tokens": [record, ...]}``;
 - ``issue(body)`` — mints a token and answers ``{"key", "user"}``. The body
@@ -47,6 +48,8 @@ if TYPE_CHECKING:
 __all__ = ["TokensSection"]
 
 ADMIN_TAG = "AUTH_ADMIN"
+#: The faces of every management route: HTTP and the MCP tools of `_meta/mcp`.
+ADMIN_CHANNELS = "mcp,api"
 
 
 class TokensSection(RoutingClass):
@@ -70,14 +73,14 @@ class TokensSection(RoutingClass):
         """A token record without its ``secret_hash``."""
         return {k: v for k, v in record.items() if k != "secret_hash"}
 
-    @route(name="list", auth_rule=ADMIN_TAG)
+    @route(name="list", auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS)
     def token_list(self) -> dict[str, Any]:
-        """Every token record, ``secret_hash`` stripped."""
+        """List every token: key_id, user, tags, expiry, revoked. No secret."""
         return {"tokens": [self.public_record(r) for r in self.store.token_list]}
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     def issue(self, body_data: dict | None = None) -> dict[str, Any]:
-        """Mint a token of an existing user; the full ``gak_`` key is answered once."""
+        """Issue an access token: `body_data` holds `user` (an existing identity), `tags` (codes of existing tags, or "*" for every tag of the user) and optionally `expires_at` (POSIX time). The full gak_ key is in this answer only."""
         body = body_data or {}
         user = body.get("user")
         if not user:
@@ -94,16 +97,16 @@ class TokensSection(RoutingClass):
             return {"error": str(refused)}
         return {"key": key, "user": user}
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     async def revoke(self, key_id: str = "") -> dict[str, Any]:
-        """Disable a token (the record stays listed); the credential cache is emptied."""
+        """Revoke the token `key_id`: it stops working at once and stays in tokens.list."""
         revoked = self.store.revoke_token(key_id)
         await self.application.server.forget_credentials_everywhere()
         return {"key_id": key_id, "revoked": revoked}
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     async def delete(self, key_id: str = "") -> dict[str, Any]:
-        """Remove a token record; the credential cache is emptied."""
+        """Delete the token `key_id`: it stops working at once."""
         deleted = self.store.delete_token(key_id)
         await self.application.server.forget_credentials_everywhere()
         return {"key_id": key_id, "deleted": deleted}
