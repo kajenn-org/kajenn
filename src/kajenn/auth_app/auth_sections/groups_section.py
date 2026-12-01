@@ -14,7 +14,8 @@
 
 """The ``_auth/groups`` section: group management over the application's ``AuthStore``.
 
-Every route asks ``auth_rule="AUTH_ADMIN"``. Routes, under ``/_auth/groups/``:
+Every route asks ``auth_rule="AUTH_ADMIN"`` and answers on HTTP and as an MCP tool
+of ``/_auth/_meta/mcp``, named ``groups.<route>`` (``ADMIN_CHANNELS``). Routes, under ``/_auth/groups/``:
 
 - ``list`` — ``{"groups": [record, ...]}``;
 - ``get(code)`` — one record, or ``{"error": ...}`` when absent;
@@ -51,6 +52,8 @@ if TYPE_CHECKING:
 __all__ = ["GroupsSection"]
 
 ADMIN_TAG = "AUTH_ADMIN"
+#: The faces of every management route: HTTP and the MCP tools of `_meta/mcp`.
+ADMIN_CHANNELS = "mcp,api"
 
 
 class GroupsSection(RoutingClass):
@@ -74,22 +77,22 @@ class GroupsSection(RoutingClass):
         """The fields of a body other than the key ``code``."""
         return {k: v for k, v in body.items() if k != "code"}
 
-    @route(name="list", auth_rule=ADMIN_TAG)
+    @route(name="list", auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS)
     def group_list(self) -> dict[str, Any]:
-        """Every group record."""
+        """List every group: code, tags and the other fields of the record."""
         return {"groups": self.store.group_list}
 
-    @route(auth_rule=ADMIN_TAG)
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS)
     def get(self, code: str = "") -> dict[str, Any]:
-        """One group record."""
+        """Read the group `code`. An unknown code answers {"error": ...}."""
         record = self.store.get_group(code)
         if record is None:
             return {"error": f"No such group: {code}"}
         return record
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     async def create_group(self, code: str = "", body_data: dict | None = None) -> dict[str, Any]:
-        """Create a new group from the body's fields."""
+        """Create the group `code`. `body_data` may hold `tags` (codes of existing tags) and other fields; every member of the group gets its tags."""
         if not code:
             return {"error": "Code is required"}
         if self.store.get_group(code) is not None:
@@ -103,9 +106,9 @@ class GroupsSection(RoutingClass):
         await self.application.server.forget_credentials_everywhere()
         return record
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     async def save(self, code: str = "", body_data: dict | None = None) -> dict[str, Any]:
-        """Merge the body's fields over an existing group record."""
+        """Change the group `code`: the fields in `body_data` (for example `tags`) replace the current values."""
         record = self.store.get_group(code)
         if record is None:
             return {"error": f"No such group: {code}"}
@@ -118,7 +121,7 @@ class GroupsSection(RoutingClass):
         await self.application.server.forget_credentials_everywhere()
         return record
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     async def delete(self, code: str = "") -> dict[str, Any]:
         """Remove a group; the error shape while a user has it among its groups."""
         try:
