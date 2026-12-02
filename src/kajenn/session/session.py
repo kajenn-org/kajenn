@@ -18,6 +18,12 @@ A ``Session`` groups request-scoped state under a unique id with expiry
 tracking. ``SessionMiddleware`` creates or reconnects sessions via the request
 cookie and attaches them to ``scope["session"]``.
 
+**Id and token.** ``id`` names the session and never changes. ``token`` is the
+value of the session cookie, the credential a client shows. They are two
+different random values. A login changes the token and keeps the id
+(``SessionStore.renew_token``): a token that somebody else knew before the
+login no longer leads to the session (session fixation, kajenn#170).
+
 **The dressing model.** A session is not one identity but a wardrobe of them,
 each stored under a key. The ``ROOT_AVATAR_KEY`` slot holds the identity of the
 primary login — the one the auth chain resolves and the one ``avatar()`` returns
@@ -63,14 +69,15 @@ __all__ = ["Session"]
 class Session:
     """Server-managed session with meta, Bag data, and keyed identity avatars."""
 
-    __slots__ = ("_id", "_meta", "_data", "_avatars", "_dirty")
+    __slots__ = ("_id", "_token", "_meta", "_data", "_avatars", "_dirty")
 
     ROOT_AVATAR_KEY = "root"
 
-    def __init__(self, session_id: str, avatar: Avatar | None, ttl: int) -> None:
-        """Initialize the session with its token, its root avatar, and a TTL."""
+    def __init__(self, session_id: str, avatar: Avatar | None, ttl: int, token: str) -> None:
+        """Initialize the session with its id, its root avatar, a TTL and its cookie token."""
         now = time.time()
         self._id = session_id
+        self._token = token
         self._meta: dict[str, Any] = {"created_at": now, "last_access": now, "ttl": ttl}
         self._data = Bag()
         self._avatars: dict[str, Avatar] = {}
@@ -80,8 +87,22 @@ class Session:
 
     @property
     def id(self) -> str:
-        """Unique session token."""
+        """Unique session id. It never changes and it is not a credential."""
         return self._id
+
+    @property
+    def token(self) -> str:
+        """The value of the session cookie. A login replaces it."""
+        return self._token
+
+    def change_token(self, token: str) -> None:
+        """Replace the cookie token (marks the session dirty).
+
+        Only the store calls it, from ``SessionStore.renew_token``: the store
+        keeps the index from token to session.
+        """
+        self._token = token
+        self.mark_dirty()
 
     @property
     def meta(self) -> dict[str, Any]:
@@ -116,7 +137,8 @@ class Session:
 
         The session stays the same object: id, ``data`` and ``meta`` are
         untouched, so whatever an anonymous visitor accumulated survives
-        the login. The default key is the root slot (the primary login); any
+        the login. A change of the root identity or group gives the session a
+        new token at the end of the request (``SessionMiddleware``). The default key is the root slot (the primary login); any
         other key is a sub-login coexisting with it. The change is marked dirty
         so the login persists.
         """

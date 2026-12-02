@@ -82,9 +82,10 @@ which is what answers **Q2** (SPECIFICATION.md:698) — *"middleware chain: in
 the base or only on the public server?"* — in the general rather than by
 choosing one of its two horns.
 
-**D24** (SPECIFICATION.md:421) is the reason `SessionMiddleware` issues a
-cookie on exactly one branch: the login attaches an identity in place and the
-session id never changes, so no login-time cookie exists.
+**D24** (SPECIFICATION.md:421) made the login attach an identity in place,
+with no login-time cookie. kajenn#170 (2026-12-02) changed this: the session id
+still never changes, but a change of root identity or group renews the cookie
+token, and `SessionMiddleware` sends the new token.
 
 **`5b567a3`** (2026-08-14) restored the challenge negotiation — 401 for the
 anonymous, 403 for the known — and it is the same commit

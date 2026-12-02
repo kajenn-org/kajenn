@@ -106,14 +106,15 @@ set; `cookie_name` renames the cookie.
 The cookie's `Max-Age` is the session TTL **times 24**, on purpose: the
 server-side expiry slides with activity while `Max-Age` is fixed from issue
 time, so a same-length cookie would log an active user out on schedule. The
-wide cookie makes the server the only arbiter of expiry, and only the first
-response of a session carries a `Set-Cookie`.
+wide cookie makes the server the only arbiter of expiry. A `Set-Cookie` goes
+out only on the first response of a session and on the response of a login.
 
 ## The Session object
 
 A `Session` carries:
 
-- `.id` — the session identifier.
+- `.id` — the session identifier. It never changes and it is not a credential.
+- `.token` — the value of the session cookie. A login replaces it.
 - `.data` — a `Bag` of arbitrary session data.
 - `.meta` — session metadata.
 - `.avatar(key="root")` — the identity attached under `key`, if any; with no
@@ -150,6 +151,12 @@ session within the `cache_ttl` of `_auth`. When `_auth` refuses the identity
 (an unknown or banned user, a group the user no longer has) the session is
 deleted, with its `data`, and the request is anonymous. A server that does not
 mount `_auth` resolves no identity from a session.
+
+At the end of that request the session gets a new token, and the response
+sets the new cookie. The id, `data` and `meta` of the session do not change.
+The cookie value from before the login no longer leads to the session: a
+value that somebody else knew cannot be used to enter as the user (session
+fixation).
 
 From then on, requests bearing the session cookie resolve to that avatar — no
 `Authorization` header needed. (Remember from the [auth

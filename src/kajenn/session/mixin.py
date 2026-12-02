@@ -26,8 +26,9 @@ explicit switch). It overrides the §4 contract method ``session(scope)`` to
 return the session attached to the request scope; a composition WITHOUT the
 mixin keeps the base answer (``None``). The login seam is not a server method:
 a handler attaches the identity through the request facade
-(``request.session.attach_avatar(avatar)``) — the session id never changes at
-login, so the cookie already held by the client stays valid.
+(``request.session.attach_avatar(avatar)``). At the end of that request
+``SessionMiddleware`` gives the session a new cookie token; the session id
+does not change.
 
 ``save_session=`` arms the pickle snapshot, the development survival line the
 CLI wires from ``serve --name``: ``<site home>/data/sessions/<name>.pickle``,

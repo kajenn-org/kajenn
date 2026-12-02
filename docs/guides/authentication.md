@@ -223,13 +223,15 @@ Called by a client:
 
 - `POST /_auth/login` with `{"identity", "password", "group"}`. `group` is
   optional: empty means the primary group. Success attaches the avatar to the
-  request's **existing** session, so the session id does not change, and
-  answers `{session_id, identity, group, tags, groups}`; `groups` lists every
+  request's **existing** session and answers `{identity, group, tags, groups}`.
+  The session keeps its id and data, and the response sets a new session
+  cookie: the cookie value before the login stops working. `groups` lists every
   group of the user. A refusal answers `200` with `{"error": ...}` and
   attaches nothing: a missing identity or password, wrong credentials, an
   active lockout, a group the user does not belong to.
-- `POST /_auth/logout?session_id=...` — deletes that session; answers
-  `{"status": "ok"}`. Without `session_id` no session is deleted.
+- `POST /_auth/logout` — deletes the session of the request, the one its
+  cookie names; answers `{"status": "ok"}`. A request without a session
+  cookie deletes nothing.
 - `GET /_auth/login_methods` — public: `{"methods": [descriptor, ...]}`. The
   password method comes first (`{"id": "password", "kind": "form", "label",
   "action": "/_auth/login"}`), then one `redirect` method per OIDC provider.

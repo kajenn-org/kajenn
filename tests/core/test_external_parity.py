@@ -351,7 +351,7 @@ class TestTheIdentityIsTheSame:
         async def scenario(server: AsgiServer) -> tuple[int, Any, Any]:
             add_user(server, "sess", ["admin"])
             session = server.session_store.create(Avatar("sess"))
-            cookie = [(b"cookie", f"session_id={session.id}".encode())]
+            cookie = [(b"cookie", f"session_id={session.token}".encode())]
             status, _, body = await call(server, "/billing/secret", headers=cookie)
             seen = json.loads(body)
             return status, seen["identity"], seen["tags"]

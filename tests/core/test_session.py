@@ -71,6 +71,23 @@ class TestSessionStoreContract:
         assert fetched is created
         assert fetched.avatar().identity == "alice"
 
+    def test_get_by_token_finds_the_session(self, store_factory) -> None:
+        store = store_factory()
+        created = store.create()
+        assert created.token != created.id
+        assert store.get_by_token(created.token) is created
+        assert store.get_by_token(created.id) is None
+
+    def test_renew_token_keeps_the_id_and_drops_the_old_token(self, store_factory) -> None:
+        store = store_factory()
+        session = store.create()
+        old_token = session.token
+        store.renew_token(session)
+        assert session.token != old_token
+        assert store.get_by_token(old_token) is None
+        assert store.get_by_token(session.token) is session
+        assert store.get(session.id) is session
+
     def test_get_unknown_returns_none(self, store_factory) -> None:
         assert store_factory().get("nope") is None
 
@@ -104,6 +121,7 @@ class TestSessionStoreContract:
         fresh.restore(dumped)
         restored = fresh.get(session.id)
         assert restored is not None
+        assert fresh.get_by_token(session.token) is restored
         assert (restored.avatar().identity, restored.avatar().group) == ("bob", "staff")
         assert restored.avatar().tags == []   # identity and group persist, never the tags
         assert len(restored.data) == 0
@@ -248,7 +266,7 @@ class TestSnapshotLifespan:
 
 
 class SelfPersistingStore(SessionStore):
-    """A custom store implementing only the seven methods besides the snapshot pair."""
+    """A custom store implementing only the nine methods besides the snapshot pair."""
 
     def __init__(self) -> None:
         self.sessions: dict[str, Session] = {}
@@ -256,10 +274,17 @@ class SelfPersistingStore(SessionStore):
     def get(self, session_id: str) -> Session | None:
         return self.sessions.get(session_id)
 
+    def get_by_token(self, token: str) -> Session | None:
+        return next((session for session in self.sessions.values() if session.token == token), None)
+
     def create(self, avatar: Avatar | None = None) -> Session:
-        session = Session(session_id=f"s{len(self.sessions)}", avatar=avatar, ttl=3600)
+        number = len(self.sessions)
+        session = Session(session_id=f"s{number}", avatar=avatar, ttl=3600, token=f"t{number}")
         self.sessions[session.id] = session
         return session
+
+    def renew_token(self, session: Session) -> None:
+        session.change_token(f"{session.token}-renewed")
 
     def save(self, session: Session) -> None:
         self.sessions[session.id] = session
@@ -306,45 +331,45 @@ class TestMemoryStoreRestore:
 
 class TestSessionUnit:
     def test_session_holds_avatar_and_bag(self) -> None:
-        session = Session("tok", avatar=Avatar("alice"), ttl=3600)
-        assert session.id == "tok"
+        session = Session("sid", avatar=Avatar("alice"), ttl=3600, token="tok")
+        assert (session.id, session.token) == ("sid", "tok")
         assert isinstance(session.avatar(), Avatar)
         assert session.avatar().identity == "alice"
         assert not session.is_expired()
 
     def test_anonymous_session_avatar_is_none(self) -> None:
-        assert Session("tok", avatar=None, ttl=3600).avatar() is None
+        assert Session("sid", avatar=None, ttl=3600, token="tok").avatar() is None
 
     def test_avatar_normalizes_none_tags(self) -> None:
         assert Avatar("alice", None).tags == []
 
     def test_touch_updates_last_access(self) -> None:
-        session = Session("tok", avatar=None, ttl=3600)
+        session = Session("sid", avatar=None, ttl=3600, token="tok")
         session.meta["last_access"] = 0.0
         session.touch()
         assert session.meta["last_access"] > 0.0
 
     def test_zero_ttl_is_expired(self) -> None:
-        assert Session("tok", avatar=None, ttl=0).is_expired()
+        assert Session("sid", avatar=None, ttl=0, token="tok").is_expired()
 
     def test_new_session_is_not_dirty(self) -> None:
-        assert Session("tok", avatar=None, ttl=3600).dirty is False
+        assert Session("sid", avatar=None, ttl=3600, token="tok").dirty is False
 
     def test_touch_does_not_mark_dirty(self) -> None:
         # a read-only request only touches last_access; it must stay non-dirty
-        session = Session("tok", avatar=None, ttl=3600)
+        session = Session("sid", avatar=None, ttl=3600, token="tok")
         session.touch()
         assert session.dirty is False
 
     def test_mark_dirty_and_clear(self) -> None:
-        session = Session("tok", avatar=None, ttl=3600)
+        session = Session("sid", avatar=None, ttl=3600, token="tok")
         session.mark_dirty()
         assert session.dirty is True
         session.clear_dirty()
         assert session.dirty is False
 
     def test_attach_avatar_marks_dirty(self) -> None:
-        session = Session("tok", avatar=None, ttl=3600)
+        session = Session("sid", avatar=None, ttl=3600, token="tok")
         session.attach_avatar(Avatar("alice"))
         assert session.dirty is True
 
@@ -354,35 +379,35 @@ class TestSessionUnit:
 
 class TestSessionAvatars:
     def test_constructor_avatar_dresses_the_root_slot(self) -> None:
-        session = Session("tok", avatar=Avatar("alice"), ttl=3600)
+        session = Session("sid", avatar=Avatar("alice"), ttl=3600, token="tok")
         assert session.avatar() is session.avatar(Session.ROOT_AVATAR_KEY)
         assert list(session.avatars) == ["root"]
 
     def test_attach_under_explicit_key_and_read_back(self) -> None:
-        session = Session("tok", avatar=Avatar("alice"), ttl=3600)
+        session = Session("sid", avatar=Avatar("alice"), ttl=3600, token="tok")
         session.attach_avatar(Avatar("alice@erp", ["operator"]), "erp")
         assert session.avatar("erp").identity == "alice@erp"
         assert session.avatar().identity == "alice"  # root untouched by a sub-login
 
     def test_unclaimed_slot_is_none(self) -> None:
-        session = Session("tok", avatar=Avatar("alice"), ttl=3600)
+        session = Session("sid", avatar=Avatar("alice"), ttl=3600, token="tok")
         assert session.avatar("erp") is None
 
     def test_keyed_attach_marks_dirty(self) -> None:
-        session = Session("tok", avatar=Avatar("alice"), ttl=3600)
+        session = Session("sid", avatar=Avatar("alice"), ttl=3600, token="tok")
         session.clear_dirty()
         session.attach_avatar(Avatar("alice@erp"), "erp")
         assert session.dirty is True
 
     def test_avatars_view_is_enumerable(self) -> None:
-        session = Session("tok", avatar=Avatar("alice"), ttl=3600)
+        session = Session("sid", avatar=Avatar("alice"), ttl=3600, token="tok")
         session.attach_avatar(Avatar("alice@erp"), "erp")
         assert sorted(session.avatars) == ["erp", "root"]
         assert len(session.avatars) == 2
         assert "erp" in session.avatars
 
     def test_avatars_view_is_read_only(self) -> None:
-        session = Session("tok", avatar=Avatar("alice"), ttl=3600)
+        session = Session("sid", avatar=Avatar("alice"), ttl=3600, token="tok")
         with pytest.raises(TypeError):
             session.avatars["erp"] = Avatar("intruder")  # type: ignore[index]
 
@@ -480,7 +505,7 @@ class TestSessionCookieFlow:
         _, first = await http_get(server)
         token = cookie_token(first)
         scope2, second = await http_get(server, cookie=f"session_id={token}")
-        assert scope2["session"].id == token
+        assert scope2["session"].token == token
         assert set_cookie_value(second) is None
         assert server.session(scope2) is scope2["session"]
 
@@ -488,11 +513,12 @@ class TestSessionCookieFlow:
         server = SessionServer(applications=[EchoApp(mount="")])
         _, first = await http_get(server)
         token = cookie_token(first)
-        stored = server.session_store.get(token)
+        stored = server.session_store.get_by_token(token)
         assert stored is not None
         stored.meta["last_access"] = time.time() - 10_000
         scope2, second = await http_get(server, cookie=f"session_id={token}")
-        assert scope2["session"].id != token
+        assert scope2["session"].id != stored.id
+        assert scope2["session"].token != token
         assert set_cookie_value(second) is not None
 
     async def test_composition_without_session_mixin_returns_none(self) -> None:
@@ -565,7 +591,7 @@ class TestCookieOnRaisedAnswers:
         app.exc_factory = lambda: Redirect("/elsewhere")
         server = SessionServer(applications=[app])
         _, sent = await http_get(server)
-        stored = server.session_store.get(cookie_token(sent))
+        stored = server.session_store.get_by_token(cookie_token(sent))
         assert stored is not None
         assert stored.data["flow"] == "started"
 
@@ -630,7 +656,7 @@ class TestTheSessionOfAScopeWithNoChain:
         _, first = await http_get(server)
         token = cookie_token(first)
         scope: Scope = {"type": "websocket", "headers": [(b"cookie", f"session_id={token}".encode())]}
-        assert self.session_layer(server).get_session(scope).id == token
+        assert self.session_layer(server).get_session(scope).token == token
 
     async def test_a_scope_with_no_cookie_reads_none(self) -> None:
         server = SessionServer(applications=[EchoApp(mount="")])
@@ -653,7 +679,7 @@ class TestTheSessionOfAScopeWithNoChain:
         assert server.get_middleware(SessionMiddleware) is None
 
 
-# --- SessionMiddleware and login: the cookie is issued for a NEW session only ---
+# --- SessionMiddleware and login: the login renews the token, never the id ---
 
 
 class PromotingApp(BaseApplication):
@@ -677,22 +703,27 @@ class TestPromotedSessionCookie:
         session_id = scope["session"].id
         assert scope["session"].avatar() is not None
         assert scope["session"].avatar().identity == "alice"
-        cookie = set_cookie_value(sent)  # issued for the NEW session, not for the login
+        cookie = set_cookie_value(sent)  # one cookie, with the token given at the login
         assert cookie is not None
-        assert cookie.startswith(f"session_id={session_id}")
+        assert cookie.startswith(f"session_id={scope['session'].token}")
         assert "HttpOnly" in cookie
         assert response_body(sent) == session_id.encode()
 
-    async def test_promotion_on_a_returning_session_sends_no_cookie(self) -> None:
+    async def test_promotion_on_a_returning_session_renews_the_token(self) -> None:
         app = PromotingApp(Avatar("bob", ["user"]), mount="")
         server = SessionServer(applications=[app])
         anonymous = server.session_store.create()
         anonymous.data["cart"] = "kept"
-        scope, sent = await http_get(server, cookie=f"session_id={anonymous.id}")
-        assert scope["session"] is anonymous  # same session, same id
+        session_id, old_token = anonymous.id, anonymous.token
+        scope, sent = await http_get(server, cookie=f"session_id={old_token}")
+        assert scope["session"] is anonymous
+        assert scope["session"].id == session_id  # the id does not change
         assert scope["session"].avatar() is not None
         assert scope["session"].data["cart"] == "kept"  # the cart survives the login
-        assert set_cookie_value(sent) is None  # the client's cookie is still valid
+        new_token = cookie_token(sent)  # the login sends a new token
+        assert new_token != old_token
+        assert server.session_store.get_by_token(new_token) is anonymous
+        assert server.session_store.get_by_token(old_token) is None
 
     async def test_unchanged_returning_session_still_sends_no_cookie(self) -> None:
         server = SessionServer(applications=[EchoApp(mount="")])

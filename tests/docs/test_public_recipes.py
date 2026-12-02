@@ -377,7 +377,7 @@ def test_management_login_tokens_and_permissions(recipes, serve_recipe, monkeypa
             client.open(url + "/_server/monitor/snapshot", timeout=4)
         assert denied.value.code == 403
         denied.value.close()
-        request = Request(url + "/_auth/logout?session_id=" + login["session_id"], b"")
+        request = Request(url + "/_auth/logout", b"")
         with client.open(request, timeout=4) as response:
             assert json.load(response)["status"] == "ok"
         with pytest.raises(HTTPError) as denied:

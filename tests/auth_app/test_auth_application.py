@@ -165,6 +165,12 @@ def set_cookie_value(sent: list[Message]) -> str | None:
     return None
 
 
+def set_cookie_token(sent: list[Message]) -> str | None:
+    """The session token the ``Set-Cookie`` of the response carries, if any."""
+    cookie = set_cookie_value(sent)
+    return cookie.split(";")[0].split("=", 1)[1] if cookie is not None else None
+
+
 def basic(identity: str, password: str) -> str:
     return "Basic " + base64.b64encode(f"{identity}:{password}".encode()).decode()
 
@@ -180,10 +186,17 @@ async def login(
     return answer
 
 
+async def login_token(server: AsgiServer, identity: str, password: str) -> str:
+    """POST ``/_auth/login``; the session token of the ``Set-Cookie`` it answers."""
+    body = {"identity": identity, "password": password}
+    token = set_cookie_token(await drive(server, "/_auth/login", "POST", body=body))
+    assert token is not None
+    return token
+
+
 async def session_cookie(server: AsgiServer, identity: str, password: str) -> str:
     """The cookie of a session logged in as ``identity``."""
-    answer = await login(server, identity, password)
-    return f"session_id={answer['session_id']}"
+    return f"session_id={await login_token(server, identity, password)}"
 
 
 async def admin(server: AsgiServer) -> str:
@@ -228,12 +241,11 @@ class TestLogin:
             "/_auth/login",
             "POST",
             body={"identity": "alice", "password": "wonder"},
-            cookie=f"session_id={anonymous.id}",
+            cookie=f"session_id={anonymous.token}",
         )
         assert status(sent) == 200
         answer = payload(sent)
         assert answer == {
-            "session_id": anonymous.id,
             "identity": "alice",
             "group": "staff",
             "tags": ["OWN", "STAFF_READ"],
@@ -248,10 +260,12 @@ class TestLogin:
 
     async def test_a_group_of_the_user_gives_the_tags_of_that_group(self, tmp_path: Path) -> None:
         server = await started(tmp_path)
-        answer = await login(server, "alice", "wonder", group="ops")
+        body = {"identity": "alice", "password": "wonder", "group": "ops"}
+        sent = await drive(server, "/_auth/login", "POST", body=body)
+        answer = payload(sent)
         assert answer["group"] == "ops"
         assert answer["tags"] == ["OWN", "OPS_DEPLOY"]
-        avatar = server.session_store.get(answer["session_id"]).avatar()
+        avatar = server.session_store.get_by_token(set_cookie_token(sent)).avatar()
         assert (avatar.group, avatar.tags) == ("ops", ["OWN", "OPS_DEPLOY"])
 
     async def test_without_a_group_the_primary_group_applies(self, tmp_path: Path) -> None:
@@ -274,7 +288,7 @@ class TestLogin:
             "/_auth/login",
             "POST",
             body={"identity": "alice", "password": "wonder", "group": "admins"},
-            cookie=f"session_id={anonymous.id}",
+            cookie=f"session_id={anonymous.token}",
         )
         assert "error" in payload(sent)
         assert server.session_store.get(anonymous.id).avatar() is None
@@ -297,17 +311,31 @@ class TestLogin:
         assert "error" in await login(server, "mallory", "evil")
         assert "error" in await login(server, "robot", "botpw")
 
-    async def test_logout_deletes_the_session(self, tmp_path: Path) -> None:
+    async def test_logout_deletes_the_session_of_the_cookie(self, tmp_path: Path) -> None:
         server = await started(tmp_path)
-        answer = await login(server, "alice", "wonder")
-        sent = await drive(server, f"/_auth/logout?session_id={answer['session_id']}", "POST")
+        token = await login_token(server, "alice", "wonder")
+        session_id = server.session_store.get_by_token(token).id
+        sent = await drive(server, "/_auth/logout", "POST", body={}, cookie=f"session_id={token}")
         assert payload(sent) == {"status": "ok"}
-        assert server.session_store.get(answer["session_id"]) is None
+        assert server.session_store.get(session_id) is None
+        assert server.session_store.get_by_token(token) is None
 
-    async def test_logout_without_a_session_id_still_answers_ok(self, tmp_path: Path) -> None:
+    async def test_logout_without_a_cookie_still_answers_ok(self, tmp_path: Path) -> None:
         server = await started(tmp_path)
         sent = await drive(server, "/_auth/logout", "POST", body={})
         assert payload(sent) == {"status": "ok"}
+
+    async def test_a_session_id_parameter_does_not_delete_another_session(
+        self, tmp_path: Path
+    ) -> None:
+        server = await started(tmp_path)
+        victim = server.session_store.get_by_token(await login_token(server, "alice", "wonder"))
+        attacker = await session_cookie(server, "nogroup", "pw")
+        sent = await drive(
+            server, f"/_auth/logout?session_id={victim.id}", "POST", body={}, cookie=attacker
+        )
+        assert status(sent) == 400
+        assert server.session_store.get(victim.id) is victim
 
     async def test_login_accepts_the_pages_form_encoded_post(self, tmp_path: Path) -> None:
         server = await started(tmp_path)
@@ -319,7 +347,7 @@ class TestLogin:
             "query_string": b"",
             "headers": [
                 (b"content-type", b"application/x-www-form-urlencoded"),
-                (b"cookie", f"session_id={anonymous.id}".encode()),
+                (b"cookie", f"session_id={anonymous.token}".encode()),
             ],
         }
         sent: list[Message] = []
@@ -337,9 +365,29 @@ class TestLogin:
         await server(scope, receive, send)
         answer = payload(sent)
         assert answer["identity"] == "alice"
-        assert answer["session_id"] == anonymous.id
-        assert set_cookie_value(sent) is None
+        assert "session_id" not in answer
         assert server.session_store.get(anonymous.id).avatar().identity == "alice"
+
+    async def test_login_keeps_the_session_id_and_renews_the_token(
+        self, tmp_path: Path
+    ) -> None:
+        server = await started(tmp_path)
+        anonymous = server.session_store.create()
+        old_token = anonymous.token
+        sent = await drive(
+            server,
+            "/_auth/login",
+            "POST",
+            body={"identity": "alice", "password": "wonder"},
+            cookie=f"session_id={old_token}",
+        )
+        new_token = set_cookie_token(sent)
+        assert new_token is not None
+        assert new_token != old_token
+        session = server.session_store.get_by_token(new_token)
+        assert session.id == anonymous.id
+        assert session.avatar().identity == "alice"
+        assert server.session_store.get_by_token(old_token) is None
 
     async def test_login_on_first_contact_rides_the_new_session_cookie(
         self, tmp_path: Path
@@ -348,11 +396,9 @@ class TestLogin:
         sent = await drive(
             server, "/_auth/login", "POST", body={"identity": "alice", "password": "wonder"}
         )
-        answer = payload(sent)
-        cookie = set_cookie_value(sent)
-        assert cookie is not None
-        assert cookie.split(";")[0].split("=", 1)[1] == answer["session_id"]
-        assert server.session_store.get(answer["session_id"]).avatar().identity == "alice"
+        token = set_cookie_token(sent)
+        assert token is not None
+        assert server.session_store.get_by_token(token).avatar().identity == "alice"
 
     async def test_get_with_credentials_is_405_and_attaches_no_avatar(self, tmp_path: Path) -> None:
         server = await started(tmp_path)
@@ -361,7 +407,7 @@ class TestLogin:
             server,
             "/_auth/login?identity=alice&password=wonder",
             "GET",
-            cookie=f"session_id={anonymous.id}",
+            cookie=f"session_id={anonymous.token}",
         )
         assert status(sent) == 405
         assert (b"allow", b"POST") in response_headers(sent)
