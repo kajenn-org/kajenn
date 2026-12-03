@@ -31,7 +31,7 @@ from typing import Any
 import pytest
 from cryptography.fernet import Fernet
 
-from tests.auth_app.test_auth_application import basic, drive, payload, status
+from tests.auth_app.test_auth_application import basic, drive, payload, session_cookie, status
 from tests.conftest import start_server
 from tests.storage_support import MemoryAuthStore, site_mounts
 
@@ -99,9 +99,7 @@ async def login(server: AsgiServer, identity: str, password: str) -> dict[str, A
 
 
 async def cookie_of(server: AsgiServer, identity: str, password: str) -> str:
-    answer = await login(server, identity, password)
-    assert "session_id" in answer, answer
-    return f"session_id={answer['session_id']}"
+    return await session_cookie(server, identity, password)
 
 
 async def post(server: AsgiServer, path: str, cookie: str, body: dict[str, Any]) -> list[Message]:

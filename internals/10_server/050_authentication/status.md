@@ -62,9 +62,9 @@ After 5 failures by default, the backoff is
 Success deletes the counter record; attempts during lockout leave it unchanged.
 A password requires a confirmed, non-system user.
 
-Login attaches the avatar to the existing session without changing its id.
-The selected group defaults to the user's primary group. `/_auth/logout`
-deletes the supplied session id. `/_auth/login_methods` returns public
+Login attaches the avatar to the existing session without changing its id;
+`SessionMiddleware` renews the cookie token. The selected group defaults to
+the user's primary group. `/_auth/logout` deletes the session of the request. `/_auth/login_methods` returns public
 method descriptors. At startup, `_auth` creates declared records and, when
 no confirmed non-system administrator other than `_temporary_admin` exists,
 writes `_temporary_admin` with `AUTH_ADMIN` and logs its new password. User and group management remove that

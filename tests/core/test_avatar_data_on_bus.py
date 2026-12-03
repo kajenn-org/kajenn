@@ -130,7 +130,7 @@ async def test_session_avatar_data_reaches_handler(tmp_path, placement):
         session = server.session_store.create(Avatar("svc"))
         status, _, body = await call(
             server, "/billing/avatar_data",
-            headers=[(b"cookie", f"session_id={session.id}".encode())])
+            headers=[(b"cookie", f"session_id={session.token}".encode())])
         assert (status, json.loads(body)) == (200, {"allowed_repository": ["r1"]})
 
 

@@ -168,7 +168,7 @@ async def test_a_banned_user_loses_token_and_session_in_the_external_application
         key, _ = audit_key(server)
         add_user(server, "ann", ["admin"])
         session = server.session_store.create(Avatar("ann"))
-        cookie = [(b"cookie", f"session_id={session.id}".encode())]
+        cookie = [(b"cookie", f"session_id={session.token}".encode())]
         assert await status_of(server, "/billing/secret", bearer(key)) == 200
         assert await status_of(server, "/billing/secret", cookie) == 200
         add_user(server, "audit", ["admin"], system=True, status="banned")

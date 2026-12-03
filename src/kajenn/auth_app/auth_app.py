@@ -88,13 +88,15 @@ caller gets 403):
 Routes called by a client:
 
 - ``login(identity, password, group)`` — verifies the password and attaches
-  the ``Avatar`` to the request's session; the session id does not change.
+  the ``Avatar`` to the request's session. The session keeps its id and gets
+  a new cookie token at the end of the request (``SessionMiddleware``).
   ``group`` is optional: empty means the user's primary group. Success answers
-  ``{session_id, identity, group, tags, groups}``, ``groups`` being every group
+  ``{identity, group, tags, groups}``, ``groups`` being every group
   of the user. A refusal answers ``{"error": ...}`` and attaches nothing:
   missing identity or password, wrong credentials, an active lockout, a group
   the user does not belong to;
-- ``logout(session_id)`` — deletes the session; answers ``{"status": "ok"}``;
+- ``logout`` — deletes the session of the request, the one its cookie
+  names; answers ``{"status": "ok"}``;
 - ``login_methods`` — public: ``{"methods": [descriptor, ...]}`` from the
   registry of login methods: ``PasswordMethod`` first, then one ``OidcMethod``
   per declared provider. On a server without ``external_url`` the OIDC
@@ -849,10 +851,8 @@ class AuthApplicationBase(RoutedApplication):
         if active_group is None:
             active_group = user.get("primary_group")
         avatar = Avatar(identity, tags, group=active_group)
-        session = request.session
-        session.attach_avatar(avatar)
+        request.session.attach_avatar(avatar)
         return {
-            "session_id": session.id,
             "identity": avatar.identity,
             "group": avatar.group,
             "tags": avatar.tags,
@@ -860,14 +860,18 @@ class AuthApplicationBase(RoutedApplication):
         }
 
     @route(media_type="application/json")
-    def logout(self, session_id: str = "") -> dict[str, Any]:
-        """Delete a session; no error when it is unknown.
+    def logout(self, _request=None) -> dict[str, Any]:
+        """Delete the session of the request; no error when there is none.
+
+        Only the session the request cookie names can be closed: the session id
+        is not a credential, so a caller never names a session (kajenn#170).
 
         Note:
             Route: POST /_auth/logout
         """
-        if session_id:
-            self.server.session_store.delete(session_id)
+        session = _request.session if _request is not None else None
+        if session is not None:
+            self.server.session_store.delete(session.id)
         return {"status": "ok"}
 
     @route(media_type="application/json")

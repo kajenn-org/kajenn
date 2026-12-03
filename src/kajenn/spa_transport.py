@@ -39,7 +39,8 @@ async def prepare_visit(server: BaseServer, code: str, scope: Scope) -> SpaVisit
         layer = server.get_middleware(SessionMiddleware)
         session = layer.get_session(scope) if layer is not None else None
         scope["session"] = session
-        # The socket can outlive a login, logout or permission change.
+        # The socket can outlive a logout or a permission change. A login renews
+        # the cookie token: a socket of the old token finds no session (kajenn#170).
         scope["auth"] = await server.authenticate(scope)
     else:
         session = scope.get("session")
