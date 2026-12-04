@@ -61,9 +61,10 @@ whole. The server indexes what ``active_well_known()`` returns.
 ``default_well_known`` has the same shape: a default answers a path only when
 no application declares it, whatever the order of registration.
 
-An application reaches its databases with ``db(name=None)`` (the object the
-current call took) and ``async_db(name=None)`` (its awaitable face, for an
-``async def`` handler). Names follow the owner rule: ``foo`` is a server
+An application reaches its default database with ``db`` (the object the
+current call took) and ``async_db`` (its awaitable face, for an ``async def``
+handler). ``get_db(name)`` and ``get_async_db(name)`` give the same for
+database ``name``. Names follow the owner rule: ``foo`` is a server
 database, ``chat:foo`` the database ``foo`` of the application ``chat``. With
 no name, ``db_name`` decides; without it the application's own ``default``
 when it declares one, else the server's ``default``.
@@ -227,7 +228,7 @@ class BaseApplication:
     Constructor kwargs peeled here: ``code`` — the application's identity,
     empty meaning the class name lowercased — ``mount`` — the URL prefix
     it answers under, ``None`` meaning the same as the code — and ``db_name``
-    — the database ``db()`` answers without a name, ``None`` meaning the
+    — the database ``db`` gives, ``None`` meaning the
     default rule. All three default to the class attributes below, so a
     subclass can set them declaratively.
 
@@ -328,7 +329,7 @@ class BaseApplication:
         return handler(full_path, default=default)
 
     def database_name(self, name: str | None = None) -> str:
-        """The registry name ``db(name)`` resolves to.
+        """The registry name ``get_db(name)`` resolves to.
 
         A given ``name`` stands as it is (``foo`` server, ``chat:foo``
         application). ``None`` is ``db_name`` when set, else ``<code>:default``
@@ -341,16 +342,31 @@ class BaseApplication:
         own = f"{self.code}:default"
         return own if own in self.server.databases else "default"
 
-    def db(self, name: str | None = None) -> Any:
+    @property
+    def db(self) -> Any:
+        """The object the default database gives the current call.
+
+        The same object as ``get_db()``. The property reads the current call:
+        two parallel calls on this instance get two different objects.
+        """
+        return self.get_db()
+
+    def get_db(self, name: str | None = None) -> Any:
         """The object database ``name`` gives the current call (``database_name`` rule).
 
         Taken once per name per call and released at the end of the call; for
-        a sync handler. An ``async def`` handler uses ``async_db``.
+        a sync handler. An ``async def`` handler uses ``async_db`` and
+        ``get_async_db``.
         """
         return self.server.take_database(self.database_name(name))
 
-    def async_db(self, name: str | None = None) -> Any:
-        """The awaitable face of ``db(name)``: the same taken object, through its handler."""
+    @property
+    def async_db(self) -> Any:
+        """The awaitable face of ``db``. The same object as ``get_async_db()``."""
+        return self.get_async_db()
+
+    def get_async_db(self, name: str | None = None) -> Any:
+        """The awaitable face of ``get_db(name)``: the same taken object, through its handler."""
         resolved = self.database_name(name)
         taken = self.server.take_database(resolved)
         return self.server.databases[resolved].async_view(taken)

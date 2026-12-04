@@ -125,7 +125,7 @@ class ShopGrammar(ApplicationGrammar):
 
 class Shop(RoutedApplication):
     grammar = ShopGrammar
-    db_name = "main"  # the database request.db() takes when no name is given
+    db_name = "main"  # the database request.db takes when no name is given
 
     @route()
     def index(self) -> dict:

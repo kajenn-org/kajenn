@@ -24,9 +24,9 @@ process that rebuilds the server from a config path — belongs to the
 orchestration package, D22, and is out of scope here.)
 
 Running a handler needs NO ``Request``: a ``@route`` handler is a bound
-method, so ``self.server`` / ``self.db()`` are already reachable from the app
+method, so ``self.server`` / ``self.db`` are already reachable from the app
 instance. The executor registers the task as a call in the server's request
-registry (scope type ``task``) for the span of its run, so ``self.db()`` takes
+registry (scope type ``task``) for the span of its run, so ``self.db`` takes
 once per name and what it took is released at the end — and the shutdown drain
 waits for it like any other call. The executor resolves the callable with ``app.route.node(node_path)``
 (a ``RouterNode``, callable, no HTTP) and invokes it with the task's params —

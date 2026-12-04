@@ -53,11 +53,11 @@ class DatabaseApp(RoutedApplication):
 
     @route()
     def database(self, _request=None) -> dict:
-        return _request.db().describe()
+        return _request.db.describe()
 
     @route()
     async def lookup(self, _request=None) -> dict:
-        return await _request.async_db().describe()
+        return await _request.async_db.describe()
 
 
 class Configuration(AsgiConfigBuilder):
@@ -84,7 +84,7 @@ curl http://127.0.0.1:8000/lookup
 
 The four calls report 0, 1, 2 and 3 previous releases: every call takes `main`
 once and the handler releases it when the call ends. The sync route uses
-`request.db()`, the async one `request.async_db()`. Stop with Ctrl-C.
+`request.db`, the async one `request.async_db`. Stop with Ctrl-C.
 
 ## The contract for a real driver
 
@@ -99,15 +99,15 @@ once and the handler releases it when the call ends. The sync route uses
   database `main` that the application `catalog` declares in its own
   `databases` section. An application section without `handler_class` takes
   the server section's.
-- `request.db()` resolves `db_name` when set, else the application's own
-  `default`, else the server's `default`; `request.db(name)` picks one by name.
+- `request.db` resolves `db_name` when set, else the application's own
+  `default`, else the server's `default`; `request.get_db(name)` picks one by name.
   An unknown name raises `LookupError`.
 - The core asks `take(name, call)` once per name per call and keeps the answer
   on `call.databases`. It calls `release(call)` at the end of every call that
   took, on a pool thread: after a sync route, on the thread the route ran on.
   A call cancelled while its work runs on the pool releases only after that
   work ends; the cancellation propagates then. Work still queued never runs.
-- An `async def` route uses `request.async_db()`: the object `take` returned,
+- An `async def` route uses `request.async_db`: the object `take` returned,
   passed through the handler's `async_view`. By default the methods the
   handler lists in `terminals` become awaitable and run on the pool.
 - `open()` runs at lifespan startup, before the applications' `on_startup`;
