@@ -178,7 +178,7 @@ class TestRest:
         await start_server(server)
         add_user(server, "sess", ["admin"])
         session = server.session_store.create(Avatar("sess"))
-        cookie = [(b"cookie", f"session_id={session.id}".encode())]
+        cookie = [(b"cookie", f"session_id={session.token}".encode())]
         status, _, data = await drive(server, "/api/secret", headers=cookie)
         assert (status, data) == (200, {"identity": "sess"})
 

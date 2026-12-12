@@ -269,22 +269,33 @@ def payload(sent: list[Message]) -> Any:
 async def begin_flow(server: AsgiServer, next_target: str = "/app/page") -> tuple[str, str]:
     """Run ``start`` for a fresh session; ``(cookie, state)`` from the redirect."""
     session = server.session_store.create()
-    cookie = f"session_id={session.id}"
+    cookie = f"session_id={session.token}"
     sent = await drive(server, f"{START}?next={next_target}", cookie=cookie)
     return cookie, location_query(sent)["state"][0]
 
 
+def set_cookie_of(sent: list[Message]) -> str | None:
+    """The ``name=value`` part of the response ``Set-Cookie``, if any."""
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    set_cookie = dict(start["headers"]).get(b"set-cookie")
+    return set_cookie.decode().split(";")[0] if set_cookie is not None else None
+
+
 async def oidc_login(server: AsgiServer, **claims: Any) -> tuple[str, list[Message]]:
-    """A whole round trip with an id_token carrying ``claims``; ``(cookie, callback answer)``."""
+    """A whole round trip with an id_token carrying ``claims``; ``(cookie, callback answer)``.
+
+    A login renews the session token: the cookie is then the one of the
+    callback ``Set-Cookie``. A refused login keeps the cookie of the flow.
+    """
     FakeAsyncClient.id_token = make_id_token(**claims)
     cookie, state = await begin_flow(server)
     sent = await drive(server, f"{CALLBACK}?state={state}&code=auth-code", cookie=cookie)
-    return cookie, sent
+    return set_cookie_of(sent) or cookie, sent
 
 
 def session_data(server: AsgiServer, cookie: str) -> Any:
     """The data of the session named by ``cookie``."""
-    return server.session_store.get(cookie.removeprefix("session_id=")).data
+    return server.session_store.get_by_token(cookie.removeprefix("session_id=")).data
 
 
 def s256(verifier: str) -> str:
@@ -295,7 +306,7 @@ def s256(verifier: str) -> str:
 
 def avatar_of(server: AsgiServer, cookie: str) -> Any:
     """The avatar of the session named by ``cookie`` (None when nothing is attached)."""
-    session = server.session_store.get(cookie.removeprefix("session_id="))
+    session = server.session_store.get_by_token(cookie.removeprefix("session_id="))
     return session.avatar()
 
 
@@ -316,7 +327,7 @@ class TestLoginMethods:
         methods = payload(await drive(server, "/_auth/login_methods"))["methods"]
         assert [m["id"] for m in methods] == ["password"]
         session = server.session_store.create()
-        cookie = f"session_id={session.id}"
+        cookie = f"session_id={session.token}"
         assert status(await drive(server, START, cookie=cookie)) == 404
         assert status(await drive(server, f"{CALLBACK}?state=x&code=y", cookie=cookie)) == 404
 
@@ -327,7 +338,7 @@ class TestStart:
     ) -> None:
         server = await started(tmp_path)
         session = server.session_store.create()
-        sent = await drive(server, f"{START}?next=/app/page", cookie=f"session_id={session.id}")
+        sent = await drive(server, f"{START}?next=/app/page", cookie=f"session_id={session.token}")
         assert status(sent) == 302
         assert location(sent).startswith(f"{ISSUER}/authorize?")
         query = location_query(sent)
@@ -349,7 +360,7 @@ class TestStart:
     ) -> None:
         server = await started(tmp_path)
         session = server.session_store.create()
-        cookie = f"session_id={session.id}"
+        cookie = f"session_id={session.token}"
         sent = await drive(server, START, cookie=cookie)
         query = location_query(sent)
         await drive(server, f"{CALLBACK}?state={query['state'][0]}&code=c", cookie=cookie)
@@ -364,7 +375,7 @@ class TestStart:
         verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
         server = await started(tmp_path)
         session = server.session_store.create()
-        cookie = f"session_id={session.id}"
+        cookie = f"session_id={session.token}"
         with monkeypatch.context() as fixed:
             fixed.setattr(secrets, "token_urlsafe", lambda nbytes=None: verifier)
             sent = await drive(server, START, cookie=cookie)
@@ -376,12 +387,25 @@ class TestStart:
     async def test_start_keeps_state_verifier_and_next_in_the_session(self, tmp_path: Path) -> None:
         server = await started(tmp_path)
         session = server.session_store.create()
-        cookie = f"session_id={session.id}"
+        cookie = f"session_id={session.token}"
         sent = await drive(server, f"{START}?next=/app/page", cookie=cookie)
         data = session_data(server, cookie)
         assert data["oidc.oidc:google.state"] == location_query(sent)["state"][0]
         assert data["oidc.oidc:google.verifier"]
         assert data["oidc.oidc:google.next"] == "/app/page"
+
+    async def test_a_browser_without_cookie_completes_the_login(self, tmp_path: Path) -> None:
+        server = await started(tmp_path)
+        sent = await drive(server, f"{START}?next=/app/page")
+        start = next(m for m in sent if m["type"] == "http.response.start")
+        set_cookie = dict(start["headers"]).get(b"set-cookie")
+        assert set_cookie is not None
+        cookie = set_cookie.decode().split(";")[0]
+        state = location_query(sent)["state"][0]
+        answer = await drive(server, f"{CALLBACK}?state={state}&code=auth-code", cookie=cookie)
+        assert status(answer) == 302
+        assert location(answer) == "/app/page"
+        assert avatar_of(server, set_cookie_of(answer)).identity == "alice"
 
     async def test_the_callback_clears_the_one_shot_flow_keys(self, tmp_path: Path) -> None:
         server = await started(tmp_path)
@@ -397,7 +421,7 @@ class TestStart:
         server = make_server(tmp_path, external_url=f"{EXTERNAL_URL}/")
         await start_server(server)
         session = server.session_store.create()
-        sent = await drive(server, START, cookie=f"session_id={session.id}")
+        sent = await drive(server, START, cookie=f"session_id={session.token}")
         assert location_query(sent)["redirect_uri"] == [f"{EXTERNAL_URL}{CALLBACK}"]
 
     async def test_an_unsafe_next_lands_on_the_root(self, tmp_path: Path) -> None:
@@ -616,7 +640,7 @@ class TestFlowErrors:
     async def test_a_callback_without_start_answers_400(self, tmp_path: Path) -> None:
         server = await started(tmp_path)
         session = server.session_store.create()
-        cookie = f"session_id={session.id}"
+        cookie = f"session_id={session.token}"
         assert status(await drive(server, f"{CALLBACK}?state=x&code=c", cookie=cookie)) == 400
 
     async def test_a_token_answer_without_id_token_answers_400(self, tmp_path: Path) -> None:
@@ -678,7 +702,7 @@ class TestConfiguration:
         await start_server(server)
         assert server.external_url is None
         session = server.session_store.create()
-        cookie = f"session_id={session.id}"
+        cookie = f"session_id={session.token}"
         assert status(await drive(server, f"{START}?next=/app/page", cookie=cookie)) == 404
         assert status(await drive(server, f"{CALLBACK}?state=x&code=y", cookie=cookie)) == 404
         assert FakeAsyncClient.fetched == []
@@ -701,7 +725,7 @@ class TestConfiguration:
         await start_server(server)
         assert FakeAsyncClient.fetched == []
         session = server.session_store.create()
-        await drive(server, START, cookie=f"session_id={session.id}")
+        await drive(server, START, cookie=f"session_id={session.token}")
         assert FakeAsyncClient.fetched == [
             "https://unreachable.invalid/.well-known/openid-configuration"
         ]
@@ -750,6 +774,6 @@ class TestConfiguration:
         )
         await start_server(server)
         session = server.session_store.create()
-        sent = await drive(server, START, cookie=f"session_id={session.id}")
+        sent = await drive(server, START, cookie=f"session_id={session.token}")
         assert status(sent) == 404
         assert FakeAsyncClient.fetched == []

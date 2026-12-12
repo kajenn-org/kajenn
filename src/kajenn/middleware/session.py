@@ -14,24 +14,22 @@
 
 """Session middleware — session lifecycle driven by the request cookie.
 
-Reads the session token from the request ``Cookie`` header (via the shared
+Reads the session token (``Session.token``, not the id) from the request ``Cookie`` header (via the shared
 ``headers_dict`` scope cache, not a request object), reconnects an existing
 session or creates a new ANONYMOUS one through ``server.session_store``
 (``store.create()`` with no avatar — capturing an identity into a session is
 an explicit act of a login surface), attaches it to ``scope["session"]``,
-and — ONLY when the session was created here — wraps ``send`` to add its
-``Set-Cookie`` header: ``Path=/``, ``HttpOnly``, the configured ``SameSite``,
+and wraps ``send`` to add a ``Set-Cookie`` header when the client must
+receive a token: a session created here, or a token renewed at login. The header has ``Path=/``, ``HttpOnly``, the configured ``SameSite``,
 ``Secure`` when the middleware is configured so, and ``Max-Age`` = the session
 TTL times ``COOKIE_LIFETIME_FACTOR``. The cookie is deliberately much longer
 than the session: the server-side TTL is SLIDING (every request refreshes
 ``last_access``) while ``Max-Age`` is fixed from issue time, so a same-length
 cookie would log an active user out on schedule. With the wide fixed cookie
-the server stays the only arbiter of expiry and no response but the first
-carries a ``Set-Cookie``. Login never changes the session id: a handler
-attaches the avatar to the existing session in place
-(``request.session.attach_avatar``), so the cookie the client already holds
-stays valid and no login-time cookie exists — handlers stay pure and never
-set cookies themselves. Armed by ``SessionMixin``; order 400 (the session is on the scope
+the server stays the only arbiter of expiry. A handler logs a user in with
+``request.session.attach_avatar``; at the end of that request this middleware
+gives the session a new token and sends it (``__call__``). The session id does
+not change. Handlers stay pure and never set cookies themselves. Armed by ``SessionMixin``; order 400 (the session is on the scope
 before the execution point resolves the identity), default OFF. The chain only carries ``http`` scopes, so no
 scope filtering happens here.
 """
@@ -41,6 +39,7 @@ from __future__ import annotations
 from collections.abc import MutableMapping
 from typing import TYPE_CHECKING, Any
 
+from ..exceptions import HTTPException
 from .base import BaseMiddleware, cookie_value
 
 if TYPE_CHECKING:
@@ -92,7 +91,7 @@ class SessionMiddleware(BaseMiddleware):
         issued for it — a websocket handshake has no such moment to offer.
         """
         incoming = self._cookie_value(scope)
-        return self.server.session_store.get(incoming) if incoming else None
+        return self.server.session_store.get_by_token(incoming) if incoming else None
 
     def _set_cookie(self, session: Any) -> tuple[bytes, bytes]:
         """Build the ``Set-Cookie`` header tuple issuing a session to the client.
@@ -101,7 +100,7 @@ class SessionMiddleware(BaseMiddleware):
         must outlive the sliding server-side expiry (module doc).
         """
         parts = [
-            f"{self._cookie_name}={session.id}",
+            f"{self._cookie_name}={session.token}",
             f"Max-Age={session.meta['ttl'] * COOKIE_LIFETIME_FACTOR}",
             "Path=/",
             "HttpOnly",
@@ -122,34 +121,68 @@ class SessionMiddleware(BaseMiddleware):
             self.server.session_store.save(session)
             session.clear_dirty()
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Attach the session to the scope; issue the cookie for a NEW session only.
+    @staticmethod
+    def _root_key(session: Any) -> tuple[str, str | None] | None:
+        """Identity and group of the root avatar, or ``None`` for an anonymous session."""
+        root = session.avatar()
+        return (root.identity, root.group) if root is not None else None
 
-        Login never changes the session id (a handler attaches the avatar to
-        the existing session in place), so the only moment a cookie must be
-        issued is when the store had no session for the incoming token (none
-        arrived, expired, or unknown) and a fresh anonymous one was created
-        here. In either path the session is written back at request end when
-        dirty (``_write_back``). A session created here is counted in
-        ``server.event_metrics``.
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Attach the session to the scope; issue the cookie when its token is new.
+
+        The store gives the session of the incoming token, or a fresh anonymous
+        one when none arrived, it expired or it is unknown. A session created
+        here is counted in ``server.event_metrics``.
+
+        When the response starts, the root identity and group are compared with
+        those at the start of the request. A difference is a login, a logout of
+        the root avatar or a change of group: the store gives the session a new
+        token (``renew_token``), so a token known before the login no longer
+        leads to the session (kajenn#170). A ``Set-Cookie`` goes out when the
+        token is not the one the client sent: a new session or a renewed token.
+        The id of the session never changes. The session is written back at
+        request end when dirty (``_write_back``), also when the chain raises.
+
+        A handler may answer by raising (``Redirect``, an ``HTTPException``):
+        the errors middleware, outside this one, builds that response and sends
+        it on its own ``send``. The same check then runs here and the
+        ``Set-Cookie`` travels on the exception's ``headers``, which the errors
+        middleware forwards; the list is rebound, never changed in place,
+        because a caller may have passed a shared one. Any other exception
+        gets no cookie: its 500 answer carries no session.
         """
         store = self.server.session_store
         session = self.get_session(scope)
-        if session is not None:
-            scope["session"] = session
-            await self.app(scope, receive, send)
-            self._write_back(session)
-            return
-        session = store.create()
-        self.server.event_metrics.record_session_created()
+        incoming_token = session.token if session is not None else None
+        if session is None:
+            session = store.create()
+            self.server.event_metrics.record_session_created()
         scope["session"] = session
+        start_key = self._root_key(session)
+        cookie_checked = False
+
+        def cookie_header() -> tuple[bytes, bytes] | None:
+            """Renew the token after a change of root identity; the cookie to send, if any."""
+            nonlocal cookie_checked
+            cookie_checked = True
+            if self._root_key(session) != start_key:
+                store.renew_token(session)
+            return self._set_cookie(session) if session.token != incoming_token else None
 
         async def send_with_cookie(message: MutableMapping[str, Any]) -> None:
-            if message["type"] == "http.response.start":
-                headers = list(message.get("headers", []))
-                headers.append(self._set_cookie(session))
-                message = {**message, "headers": headers}
+            if message["type"] == "http.response.start" and not cookie_checked:
+                header = cookie_header()
+                if header is not None:
+                    message = {**message, "headers": [*message.get("headers", []), header]}
             await send(message)
 
-        await self.app(scope, receive, send_with_cookie)
-        self._write_back(session)
+        try:
+            await self.app(scope, receive, send_with_cookie)
+        except HTTPException as exc:
+            if not cookie_checked:
+                header = cookie_header()
+                if header is not None:
+                    exc.headers = [*exc.headers, header]
+            raise
+        finally:
+            self._write_back(session)

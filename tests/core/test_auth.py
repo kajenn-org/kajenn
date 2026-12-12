@@ -170,38 +170,38 @@ def scope_with(session: Session | None, authorization: str | None) -> Scope:
 
 class TestIdentityPrecedence:
     async def test_header_wins_over_session(self) -> None:
-        session = Session("sid", avatar=Avatar("sessionuser"), ttl=3600)
+        session = Session("sid", avatar=Avatar("sessionuser"), ttl=3600, token="tok")
         scope = scope_with(session, basic_header("alice", "wonderland"))
         avatar = await (await auth_server()).authenticate(scope)
         assert avatar.identity == "alice"
 
     async def test_invalid_header_is_401_even_with_a_logged_in_session(self) -> None:
-        session = Session("sid", avatar=Avatar("sessionuser"), ttl=3600)
+        session = Session("sid", avatar=Avatar("sessionuser"), ttl=3600, token="tok")
         scope = scope_with(session, basic_header("alice", "nope"))
         with pytest.raises(HTTPUnauthorized):
             await (await auth_server()).authenticate(scope)
 
     async def test_invalid_header_on_an_anonymous_session_is_401(self) -> None:
-        session = Session("sid", avatar=None, ttl=3600)
+        session = Session("sid", avatar=None, ttl=3600, token="tok")
         scope = scope_with(session, basic_header("alice", "nope"))
         with pytest.raises(HTTPUnauthorized):
             await (await auth_server()).authenticate(scope)
 
     async def test_header_on_an_anonymous_session(self) -> None:
-        session = Session("sid", avatar=None, ttl=3600)
+        session = Session("sid", avatar=None, ttl=3600, token="tok")
         avatar = await (await auth_server()).authenticate(
             scope_with(session, basic_header("alice", "wonderland"))
         )
         assert avatar.identity == "alice"
 
     async def test_no_header_falls_back_to_session(self) -> None:
-        session = Session("sid", avatar=Avatar("sessionuser", ["member"]), ttl=3600)
+        session = Session("sid", avatar=Avatar("sessionuser", ["member"]), ttl=3600, token="tok")
         avatar = await (await auth_server()).authenticate(scope_with(session, None))
         assert avatar.identity == "sessionuser"
         assert avatar.tags == ["member"]
 
     async def test_no_header_anonymous_session_is_none(self) -> None:
-        session = Session("sid", avatar=None, ttl=3600)
+        session = Session("sid", avatar=None, ttl=3600, token="tok")
         assert await (await auth_server()).authenticate(scope_with(session, None)) is None
 
     async def test_no_header_no_session_is_none(self) -> None:
@@ -223,7 +223,7 @@ class TestCombinedChainFlow:
         # B2: cookie only — the session identity reaches the handler.
         server = await auth_server()
         session = server.session_store.create(avatar=Avatar("sessionuser", ["member"]))
-        _, sent = await http_get(server, cookie=f"session_id={session.id}")
+        _, sent = await http_get(server, cookie=f"session_id={session.token}")
         assert response_status(sent) == 200
         assert response_body(sent) == b"sessionuser"
 
@@ -231,7 +231,7 @@ class TestCombinedChainFlow:
         server = await auth_server()
         session = server.session_store.create(avatar=Avatar("sessionuser"))
         _, sent = await http_get(
-            server, basic_header("alice", "wonderland"), cookie=f"session_id={session.id}"
+            server, basic_header("alice", "wonderland"), cookie=f"session_id={session.token}"
         )
         assert response_body(sent) == b"alice"
 

@@ -431,7 +431,7 @@ class TestAuthSessionAccessors:
         assert request.auth_tags == []
 
     async def test_keyed_avatar_delegates_to_the_session(self) -> None:
-        session = Session("tok", avatar=Avatar("alice"), ttl=3600)
+        session = Session("sid", avatar=Avatar("alice"), ttl=3600, token="tok")
         session.attach_avatar(Avatar("alice@erp"), "erp")
         request = await make_request(scope_extra={"session": session})
         assert request.avatar("erp").identity == "alice@erp"

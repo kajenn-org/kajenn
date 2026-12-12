@@ -14,7 +14,8 @@
 
 """The ``_auth/tags`` section: tag management over the application's ``AuthStore``.
 
-Every route asks ``auth_rule="AUTH_ADMIN"``. Routes, under ``/_auth/tags/``:
+Every route asks ``auth_rule="AUTH_ADMIN"`` and answers on HTTP and as an MCP tool
+of ``/_auth/_meta/mcp``, named ``tags.<route>`` (``ADMIN_CHANNELS``). Routes, under ``/_auth/tags/``:
 
 - ``list`` — ``{"tags": [record, ...]}``;
 - ``get(code)`` — one record, or ``{"error": ...}`` when absent;
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
 __all__ = ["TagsSection"]
 
 ADMIN_TAG = "AUTH_ADMIN"
+#: The faces of every management route: HTTP and the MCP tools of `_meta/mcp`.
+ADMIN_CHANNELS = "mcp,api"
 NEW_TAG_DEFAULTS: dict[str, Any] = {
     "description": "",
     "owner": "",
@@ -70,22 +73,22 @@ class TagsSection(RoutingClass):
         """The fields of a body other than the key ``code``."""
         return {k: v for k, v in body.items() if k != "code"}
 
-    @route(name="list", auth_rule=ADMIN_TAG)
+    @route(name="list", auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS)
     def tag_list(self) -> dict[str, Any]:
-        """Every tag record."""
+        """List every tag: code, description, owner, reserved, parent."""
         return {"tags": self.store.tag_list}
 
-    @route(auth_rule=ADMIN_TAG)
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS)
     def get(self, code: str = "") -> dict[str, Any]:
-        """One tag record."""
+        """Read the tag `code`. An unknown code answers {"error": ...}."""
         record = self.store.get_tag(code)
         if record is None:
             return {"error": f"No such tag: {code}"}
         return record
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     def create_tag(self, code: str = "", body_data: dict | None = None) -> dict[str, Any]:
-        """Create a new tag from the body's fields."""
+        """Create the tag `code`. `body_data` may hold `description`, `owner`, `reserved` and `parent`. A user or group gets the tag through users.save or groups.save."""
         if not code:
             return {"error": "Code is required"}
         if self.store.get_tag(code) is not None:
@@ -94,9 +97,9 @@ class TagsSection(RoutingClass):
         self.store.save_tag(record)
         return record
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     def save(self, code: str = "", body_data: dict | None = None) -> dict[str, Any]:
-        """Merge the body's fields over an existing tag record."""
+        """Change the tag `code`: the fields in `body_data` replace the current values."""
         record = self.store.get_tag(code)
         if record is None:
             return {"error": f"No such tag: {code}"}
@@ -104,7 +107,7 @@ class TagsSection(RoutingClass):
         self.store.save_tag(record)
         return record
 
-    @route(auth_rule=ADMIN_TAG, openapi_method="post")
+    @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
     def delete(self, code: str = "") -> dict[str, Any]:
-        """Remove a tag; reports whether a record was removed."""
+        """Delete the tag `code`; the answer says whether a record was deleted."""
         return {"code": code, "deleted": self.store.delete_tag(code)}

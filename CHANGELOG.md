@@ -7,6 +7,34 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-12
+
+### Installation
+
+Install the core with `pip install kajenn==0.10.2`. Password login and
+file storage work without Gramlot or a database. The optional
+`kajenn[auth-ui]` extra requires both `gramlot` and `gramlot-py-server`
+0.6.0 or later. It will become installable from PyPI once both packages
+are available there.
+
+### Added
+
+- The optional Gramlot administration pages at `/_auth/ui/` manage users,
+  groups, tags and API tokens. The example in `examples/auth_ui` includes
+  a protected page that opens the login dialog.
+- Password sign-in supports choosing an active group after credentials have
+  been checked. The authentication management tools are available through MCP.
+
+### Changed
+
+- Login rotates the session cookie token while preserving the server-side id.
+  Custom session stores must support `get_by_token` and `renew_token`.
+  The memory store skips old dump and snapshot entries without tokens.
+  Users must sign in again after upgrading from 0.10.1.
+- Send `POST /_auth/logout` with the current cookie and no `session_id`
+  parameter. Browser requests that change authentication state must pass the
+  origin check. Login rejects unknown groups.
+
 ## [0.10.1]
 
 ### SPA applications

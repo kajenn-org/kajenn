@@ -128,10 +128,14 @@ async def test_two_tabs_login_and_socket(tmp_path, spawned):
             )
             assert temporary.json()["user"] == first["user"]
 
-            socket = Socket(server, "/billing/_wsx")
-            cookie = f"session_id={client.cookies['session_id']}"
-            socket.scope["headers"].append((b"cookie", cookie.encode()))
-            assert (await socket.open())["type"] == "websocket.accept"
+            async def open_socket():
+                opened = Socket(server, "/billing/_wsx")
+                cookie = f"session_id={client.cookies['session_id']}"
+                opened.scope["headers"].append((b"cookie", cookie.encode()))
+                assert (await opened.open())["type"] == "websocket.accept"
+                return opened
+
+            socket = await open_socket()
 
             async def bind(page_id):
                 envelope = WsxEnvelope(
@@ -162,6 +166,13 @@ async def test_two_tabs_login_and_socket(tmp_path, spawned):
                 assert (
                     await client.get("/billing/notify", params={"pid": second["id"]})
                 ).json() == {"sent": False}
+                # The login renewed the cookie token: the socket opened with the old
+                # token no longer reaches the session (kajenn#170) and is reopened.
+                assert (await client.get("/billing/notify", params=params)).json() == {"sent": False}
+                await socket.incoming.put({"type": "websocket.disconnect", "code": 1000})
+                await asyncio.wait_for(socket.task, 10)
+                socket = await open_socket()
+                assert await bind(first["id"]) == 200
                 assert (await client.get("/billing/notify", params=params)).json() == {"sent": True}
                 event = WsxEnvelope((await socket.next())["text"])
                 assert (event.path, event.page_id, event.data) == (
@@ -169,9 +180,7 @@ async def test_two_tabs_login_and_socket(tmp_path, spawned):
                     first["id"],
                     {"draft": "saved"},
                 )
-                logout = await client.post(
-                    "/_auth/logout", params={"session_id": client.cookies["session_id"]}
-                )
+                logout = await client.post("/_auth/logout")
                 assert logout.json()["status"] == "ok"
                 app = server.applications["billing"]
                 push = app.remote_call if spawned else None
@@ -234,7 +243,7 @@ async def test_oidc_callback_preserves_an_open_guest_page(tmp_path, monkeypatch)
     server.register_application(Example(code="spa"))
     await start_server(server)
     oidc.seed(server)
-    cookie = f"session_id={server.session_store.create().id}"
+    cookie = f"session_id={server.session_store.create().token}"
     tab = oidc.payload(await oidc.drive(server, "/spa/tab", cookie))
     assert tab["user"].startswith("guest_")
     start = await oidc.drive(server, f"{oidc.START}?next=/spa/tab", cookie)
@@ -244,6 +253,8 @@ async def test_oidc_callback_preserves_an_open_guest_page(tmp_path, monkeypatch)
     monkeypatch.setattr(oidc.FakeAsyncClient, "id_token", oidc.make_id_token(nonce=nonce))
     callback = await oidc.drive(server, f"{oidc.CALLBACK}?code=auth-code&state={state}", cookie)
     assert oidc.status(callback) in (302, 303, 307)
+    # The login renews the session token: the next request sends the new cookie.
+    cookie = oidc.set_cookie_of(callback)
     read = await oidc.drive(server, f"/spa/read?pid={tab['pid']}", cookie)
     assert oidc.payload(read) == {"user": "alice", "draft": "saved"}
 
