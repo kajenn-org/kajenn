@@ -29,6 +29,17 @@ export class Logic {
         node.SET(`${tab}.issued`, null);
         node.SET(`${tab}.error`, null);
         node.SET(`${tab}.notice`, null);
+        node.SET(`${tab}.editing`, true);
+    }
+
+    openRecord(node, event) {
+        // A double click on a row: the click before it selected the row and loads its record.
+        // The rows can be inside the shadow root of the grid: read the composed path.
+        const onRow = event.composedPath().some(element => element.matches?.('tr[data-row]'));
+        if (!onRow || !node.GET('.selected')) return;
+        node.SET('.error', null);
+        node.SET('.notice', null);
+        node.SET('.editing', true);
     }
 
     clearIssued(node) {
@@ -118,6 +129,7 @@ export class Logic {
         node.SET(`${tab}.error`, null);
         node.SET(`${tab}.notice`, 'Done.');
         node.SET(`${tab}.record`, new Bag({loaded: false}));
+        node.SET(`${tab}.editing`, false);
         node.FIRE(`${tab}.reload`);
         node.FIRE('auth.reloadChoices');
         if (kind === 'token') node.SET(`${tab}.issued`, null);

@@ -114,13 +114,15 @@ class Page(BasePage):
     def record_list(self, pane, kind, key, columns, new_caption):
         """The list of a tab: a grid with search, a New command and the load of the selection.
 
-        ``kind`` names the endpoints ``<kind>_rows`` and ``<kind>_record``.
+        ``kind`` names the endpoints ``<kind>_rows`` and ``<kind>_record``. A double click on
+        a row, or New, opens the form of the record in a dialog; the method returns its pane.
         """
         pane.dataSetter(".rows", Bag())
         pane.dataSetter(".record", Bag())
         pane.dataRpc(f"{kind}_rows", result_path=".rows", _init=True, _fired="^.reload")
         pane.dataRpc(f"{kind}_record", result_path=".record", key="^.selected")
-        layout = pane.div(class_="kajenn-auth-split")
+        pane.dataSetter(".editing", False)
+        layout = pane.div(class_="kajenn-auth-list", connect_ondblclick="openRecord")
         grid = layout.frameGrid(storepath=".rows", rowMode="attributes", selectionMode="single",
                                 searchOn=True, height="100%", **{f"selected_{key}": "^.selected"},
                                 emptyText="No records")
@@ -129,7 +131,10 @@ class Page(BasePage):
             struct.column(field, name=name, width=width)
         new = grid.top.menuline(group=True).button(new_caption, id=f"{kind}-new")
         new.dataController(func="newRecord", kind=kind)
-        return layout.div(class_="kajenn-auth-detail")
+        window = pane.dialog(title="^.record.title", open="^.editing", width="34rem",
+                             autoSize="height", id=f"{kind}-dialog")
+        return window.frame.center.contentPane(padding="12px", overflow="auto",
+                                               class_="kajenn-auth-detail")
 
     def feedback(self, detail):
         detail.p("^.error", role="alert", class_="kajenn-auth-error")
@@ -139,7 +144,6 @@ class Page(BasePage):
         detail = self.record_list(pane, "user", "identity", (
             ("identity", "User", "150px"), ("status", "Status", "100px"),
             ("groups", "Groups", "180px"), ("tags", "Personal tags", "180px")), "New user")
-        detail.h2("^.record.title", id="user-title")
         form = detail.formlet(datapath=".record", columns=1, hidden="^.loaded:=!{}")
         form.textbox(value="^.identity", lbl="Username", id="user-identity", disabled="^.locked")
         form.textbox(value="^.email", lbl="Email", id="user-email")
@@ -171,7 +175,6 @@ class Page(BasePage):
         detail = self.record_list(pane, "group", "code", (
             ("code", "Group", "150px"), ("tags", "Tags", "220px"),
             ("members", "Members", "220px")), "New group")
-        detail.h2("^.record.title", id="group-title")
         form = detail.formlet(datapath=".record", columns=1, hidden="^.loaded:=!{}")
         form.textbox(value="^.code", lbl="Code", id="group-code", disabled="^.locked")
         form.textbox(value="^.description", lbl="Description", id="group-description")
@@ -193,7 +196,6 @@ class Page(BasePage):
         detail = self.record_list(pane, "tag", "code", (
             ("code", "Tag", "150px"), ("description", "Description", "220px"),
             ("owner", "Declared by", "110px"), ("used_by", "Assigned to", "220px")), "New tag")
-        detail.h2("^.record.title", id="tag-title")
         form = detail.formlet(datapath=".record", columns=1, hidden="^.loaded:=!{}")
         form.textbox(value="^.code", lbl="Code", id="tag-code", disabled="^.locked")
         form.textbox(value="^.description", lbl="Description", id="tag-description")
@@ -213,7 +215,6 @@ class Page(BasePage):
         detail = self.record_list(pane, "token", "key_id", (
             ("key_id", "Key", "150px"), ("user", "User", "120px"), ("tags", "Tags", "180px"),
             ("expires", "Expires", "150px"), ("state", "State", "90px")), "Issue token")
-        detail.h2("^.record.title", id="token-title")
         form = detail.formlet(datapath=".record", columns=1, hidden="^.loaded:=!{}")
         form.filteringSelect(value="^.user", values="^choices.users", lbl="User", id="token-user",
                              disabled="^.locked")
