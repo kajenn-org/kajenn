@@ -1,0 +1,5 @@
+/* The login card: centred alone, full width inside the frame of a protected page. */
+.kajenn-auth-login { display: flex; justify-content: center; padding: 24px 12px; }
+.kajenn-auth-card { width: min(24rem, 100%); }
+.kajenn-auth-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.kajenn-auth-error { color: var(--gramlot-error, #b3261e); min-height: 1.2em; }

@@ -68,6 +68,13 @@ dev = [
     "ruff>=0.1.0",
     "mypy>=1.0",
 ]
+auth-ui = [
+    # kajenn.auth_app.ui: the Gramlot pages of /_auth/ui and the login dialog
+    # of protected Gramlot pages. Page.pageAuthTags and the Kajenn login adapter
+    # arrive with Gramlot 0.6.0.
+    "gramlot>=0.6.0",
+    "gramlot-py-server[kajenn]>=0.6.0",
+]
 internals = [
     # The reader for the internals/ dossier (mkdocs.yml at the repo root).
     "mkdocs>=1.6",

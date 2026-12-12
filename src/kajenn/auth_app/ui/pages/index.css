@@ -1,0 +1,19 @@
+/* Layout of the administration page: a list and the form of the selected record. */
+.kajenn-auth-split {
+    display: grid;
+    grid-template-columns: minmax(18rem, 1fr) minmax(20rem, 28rem);
+    gap: var(--gramlot-space-4, 16px);
+    height: 100%;
+    padding: var(--gramlot-space-3, 12px);
+    box-sizing: border-box;
+}
+.kajenn-auth-detail { overflow: auto; min-width: 0; }
+.kajenn-auth-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.kajenn-auth-error { color: var(--gramlot-error, #b3261e); }
+.kajenn-auth-notice { color: var(--gramlot-ink-muted, inherit); }
+.kajenn-auth-brand { font-weight: 600; padding: 0 8px; }
+.kajenn-auth-secret { padding: 12px; border: 1px solid var(--gramlot-border-control, #999); border-radius: 8px; }
+.kajenn-auth-secret code { word-break: break-all; user-select: all; }
+@media (max-width: 760px) {
+    .kajenn-auth-split { grid-template-columns: 1fr; height: auto; }
+}
