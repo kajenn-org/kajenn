@@ -45,13 +45,19 @@ def exercise_dialog(site_url: str):
         dialog = page.locator("dialog.kajenn-login-dialog")
         frame = page.frame_locator("dialog iframe")
         calls = []
+        main_pages = []
+        navigations = []
+        page.on("framenavigated", lambda f: navigations.append(f.url) if f == page.main_frame else None)
         interrupt = None
 
         def escape():
             dialog.evaluate("d => d.dispatchEvent(new Event('cancel', {cancelable: true}))")
 
         def handle(route: Route):
-            name = route.request.post_data_json["name"]
+            request = route.request.post_data_json
+            name = request["name"]
+            if name == "main" and route.request.frame == page.main_frame:
+                main_pages.append(request["pageId"])
             calls.append(name)
             if name != interrupt:
                 route.continue_()
@@ -64,7 +70,8 @@ def exercise_dialog(site_url: str):
             route.fulfill(response=response)
 
         page.route("**/gramlot/rpc", handle)
-        page.goto(site_url + "/stock/")
+        url = site_url + "/stock/?filter=available"
+        page.goto(url)
 
         def submit(identity="ada", password="adapw"):
             frame.locator("#login-identity input").fill(identity)
@@ -75,7 +82,10 @@ def exercise_dialog(site_url: str):
             expect(dialog).to_have_count(0)
             assert calls.count("cancel_attempt") == count
             assert "confirm_group" not in calls
-            page.get_by_role("button", name="Sign in").click()
+            assert len(main_pages) == 1
+            retry = page.get_by_role("button", name="Sign in")
+            expect(retry).to_be_focused()
+            retry.click()
 
         submit()
         expect(frame.locator("#login-group")).to_be_visible()
@@ -103,4 +113,9 @@ def exercise_dialog(site_url: str):
         expect(page.get_by_role("heading", name="ada")).to_be_visible()
         assert calls.count("cancel_attempt") == 3
         assert calls.count("confirm_group") == 1
+        # The protected page resumes the same main call, without a second navigation.
+        assert navigations == [url]
+        assert len(main_pages) == 2 and main_pages[0] == main_pages[1]
+        expect(dialog).to_have_count(0)
+        expect(page.locator(".kajenn-login-panel")).to_have_count(0)
         browser.close()

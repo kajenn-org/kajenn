@@ -33,7 +33,7 @@ jobs:
         if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
         with:
           repository: gramlot-org/gramlot-py-server
-          ref: 3a4bca5b2119f997c58fe92c3530a33db68b61cc
+          ref: 39fdf3a116f5dcabfcf66696276032224d3eb4a7
           path: .companions/server
           persist-credentials: false
       - uses: actions/setup-node@v4
