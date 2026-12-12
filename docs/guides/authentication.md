@@ -477,7 +477,9 @@ password in the log opens `AUTH_ADMIN` to whoever reads the log.
 ## The administration pages
 
 `kajenn.auth_app.ui.GramlotAuthApplication` is `AuthApplicationBase` with two
-Gramlot pages under `/_auth/ui`. Install the optional dependencies:
+Gramlot pages under `/_auth/ui`. Kajenn 0.10.2 ships before the Gramlot 0.6
+packages. The optional UI requires both `gramlot` and `gramlot-py-server`
+0.6.0 or later. Once both are available on PyPI, install the extra with
 
 ```bash
 pip install "kajenn[auth-ui]"
