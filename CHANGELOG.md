@@ -7,6 +7,25 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+### Added
+
+- Install `kajenn[auth-ui]` for the optional Gramlot administration pages at
+  `/_auth/ui/`, including users, groups, tags and API tokens. File storage
+  works without a database. The example in `examples/auth_ui` includes a
+  protected page that opens the login dialog.
+- Password sign-in supports choosing an active group after credentials have
+  been checked. The authentication management tools are available through MCP.
+
+### Changed
+
+- Login rotates the session cookie token while preserving the server-side id.
+  Custom session stores must support `get_by_token` and `renew_token`.
+  The memory store skips old dump and snapshot entries without tokens.
+  Users must sign in again after upgrading from 0.10.1.
+- Send `POST /_auth/logout` with the current cookie and no `session_id`
+  parameter. Browser requests that change authentication state must pass the
+  origin check. Login rejects unknown groups.
+
 ## [0.10.1]
 
 ### SPA applications
