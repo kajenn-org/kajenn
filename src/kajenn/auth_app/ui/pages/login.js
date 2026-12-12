@@ -33,7 +33,20 @@ export class Logic {
         this.attempt = 0;
         this.challenge = null;
         this.reset(node);
-        if (!this.embedded) await this.readSession(node);
+        if (!this.embedded) {
+            await this.readSession(node);
+            return;
+        }
+        window.addEventListener('message', event => {
+            if (event.origin !== ORIGIN || event.source !== window.parent) return;
+            if (event.data?.type === 'kajenn-login' && event.data.action === 'cancel') this.cancel(node);
+        });
+        window.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            event.preventDefault();
+            this.cancel(node);
+        });
+        window.parent.postMessage({type: 'kajenn-login', status: 'ready'}, ORIGIN);
     }
 
     reset(node, error = null) {
@@ -71,17 +84,16 @@ export class Logic {
         node.SET('login.password', '');
         let answer;
         try {
-            answer = await this.page.rpc.call('data', 'check_credentials', {identity, password});
+            this.checking = this.page.rpc.call('data', 'check_credentials', {identity, password});
+            answer = await this.checking;
         } catch (error) {
             if (attempt === this.attempt) await this.lost(node);
             return;
+        } finally {
+            this.checking = null;
         }
+        if (attempt !== this.attempt) return; // cancel() owns the late response.
         const challenge = answer.getItem('challenge');
-        if (attempt !== this.attempt) {
-            // Cancelled or superseded while the password was checked: drop the late challenge.
-            if (challenge) await this.page.rpc.call('data', 'cancel_attempt', {challenge});
-            return;
-        }
         if (!challenge) {
             this.reset(node, answer.getItem('error'));
             return;
@@ -130,12 +142,26 @@ export class Logic {
     }
 
     async cancel(node) {
+        if (this.cancelling || node.GET('login.committing')) return;
+        this.cancelling = true;
         this.attempt += 1;
-        const challenge = this.challenge;
+        node.SET('login.busy', true);
+        try {
+            // Keep the frame alive until even a late challenge has been discarded.
+            if (this.checking) {
+                const answer = await this.checking.catch(() => null);
+                this.challenge = answer?.getItem('challenge');
+            }
+            if (this.challenge) await this.page.rpc.call('data', 'cancel_attempt', {challenge: this.challenge});
+        } catch (error) {
+            node.SET('login.error', 'Could not cancel sign-in. Try Cancel again.');
+            return;
+        } finally {
+            this.cancelling = false;
+        }
         this.challenge = null;
         this.reset(node);
         node.SET('login.identity', '');
-        if (challenge) await this.page.rpc.call('data', 'cancel_attempt', {challenge});
         this.finish(node, 'cancelled');
     }
 
