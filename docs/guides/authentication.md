@@ -499,7 +499,9 @@ The pages:
   local path is the page to open after the login.
 - `/_auth/ui/` — needs `AUTH_ADMIN`. It has four tabs: users, groups, tags and
   API tokens. Each tab has a searchable list. A double click on a row opens
-  the form of the record in a dialog; New opens an empty form.
+  the form of the record in a dialog; New opens an empty form. A save that
+  succeeds closes the dialog. After the issue of a token the dialog stays open
+  and shows the key.
   The pages call the management routes, so their rules and their credential
   cache invalidation apply. A new API key is shown once, after the issue.
 

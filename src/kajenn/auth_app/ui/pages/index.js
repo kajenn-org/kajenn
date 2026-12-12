@@ -84,9 +84,15 @@ export class Logic {
         }
     }
 
+    async closeAfterSave(node, kind, key) {
+        // A save that succeeds closes the dialog; the list keeps the saved record selected.
+        await this.reloadRecord(node, kind, key);
+        node.SET(`${TABS[kind]}.editing`, false);
+    }
+
     async saveUser(node, {record}) {
         const answer = await this.write(node, 'user', 'user_save', {record}, 'User saved.');
-        if (answer) await this.reloadRecord(node, 'user', record.getItem('identity').trim());
+        if (answer) await this.closeAfterSave(node, 'user', record.getItem('identity').trim());
     }
 
     async setPassword(node, {record}) {
@@ -103,13 +109,13 @@ export class Logic {
         const answer = await this.write(node, 'group', 'group_save', {record}, 'Group saved.');
         if (answer) {
             node.FIRE('users.reload');
-            await this.reloadRecord(node, 'group', record.getItem('code').trim());
+            await this.closeAfterSave(node, 'group', record.getItem('code').trim());
         }
     }
 
     async saveTag(node, {record}) {
         const answer = await this.write(node, 'tag', 'tag_save', {record}, 'Tag saved.');
-        if (answer) await this.reloadRecord(node, 'tag', record.getItem('code').trim());
+        if (answer) await this.closeAfterSave(node, 'tag', record.getItem('code').trim());
     }
 
     async issueToken(node, {record}) {
