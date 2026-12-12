@@ -44,8 +44,8 @@ never sets it. A password enters only as plaintext through ``create_user`` and
 ``set_password`` and is hashed by ``AuthStore.hash_password``.
 
 Errors answer ``{"error": message}`` with status 200. ``create_user`` and
-``save`` refuse a ``tags`` field naming a tag that has no record, and nothing is
-written. A record the store
+``save`` refuse a ``tags`` field naming a tag that has no record, and a
+``groups`` field naming a group that has no record; nothing is written. A record the store
 refuses (``ValueError`` from ``save_user``: an unknown ``status``, a
 ``primary_group`` outside ``groups``) is such an error, and nothing is written.
 """
@@ -152,7 +152,7 @@ class UsersSection(RoutingClass):
         if self.store.get_user(identity) is not None:
             return {"error": f"User already exists: {identity}"}
         body = body_data or {}
-        refusal = self.application.get_tags_refusal(body)
+        refusal = self.application.get_tags_refusal(body) or self.application.get_groups_refusal(body)
         if refusal:
             return refusal
         record = {**NEW_USER_DEFAULTS, **self.metadata_of(body)}
@@ -171,10 +171,11 @@ class UsersSection(RoutingClass):
         record = self.store.get_user(identity)
         if record is None:
             return {"error": f"No such user: {identity}"}
-        refusal = self.application.get_tags_refusal(body_data or {})
+        body = body_data or {}
+        refusal = self.application.get_tags_refusal(body) or self.application.get_groups_refusal(body)
         if refusal:
             return refusal
-        record.update(self.metadata_of(body_data or {}))
+        record.update(self.metadata_of(body))
         return await self.save_record(record)
 
     @route(auth_rule=ADMIN_TAG, channel_channels=ADMIN_CHANNELS, openapi_method="post")
