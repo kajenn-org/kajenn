@@ -87,16 +87,23 @@ caller gets 403):
 
 Routes called by a client:
 
-- ``login(identity, password, group)`` — verifies the password and attaches
-  the ``Avatar`` to the request's session. The session keeps its id and gets
-  a new cookie token at the end of the request (``SessionMiddleware``).
-  ``group`` is optional: empty means the user's primary group. Success answers
-  ``{identity, group, tags, groups}``, ``groups`` being every group
-  of the user. A refusal answers ``{"error": ...}`` and attaches nothing:
-  missing identity or password, wrong credentials, an active lockout, a group
-  the user does not belong to;
-- ``logout`` — deletes the session of the request, the one its cookie
-  names; answers ``{"status": "ok"}``;
+- ``login(identity, password, group, check_only)`` — POST only. Verifies the
+  password and attaches the ``Avatar`` to the request's session. The session
+  keeps its id and gets a new cookie token at the end of the request
+  (``SessionMiddleware``). ``group`` is optional: empty means the user's
+  primary group. Success answers ``{identity, group, tags, groups}``,
+  ``groups`` being every group of the user. A refusal answers
+  ``{"error": ...}`` and attaches nothing: missing identity or password, wrong
+  credentials, an active lockout, a group the user does not belong to. With
+  ``check_only`` true nothing is attached: the answer starts the two-step
+  login of an interactive client (``interactive_login``);
+- ``confirm_login(challenge, group)`` and ``cancel_login(challenge)`` — POST
+  only, the second step of the two-step login and its cancel
+  (``interactive_login``);
+- ``logout`` — POST only. Deletes the session of the request, the one its
+  cookie names; answers ``{"status": "ok"}``;
+- ``session_state`` — ``{identity, group}`` of the request's session, both
+  None when it is anonymous;
 - ``login_methods`` — public: ``{"methods": [descriptor, ...]}`` from the
   registry of login methods: ``PasswordMethod`` first, then one ``OidcMethod``
   per declared provider. On a server without ``external_url`` the OIDC
@@ -154,6 +161,10 @@ counter in a separate ``login_failures`` record keyed by identity
 failure; a refused attempt does not touch the counter; a success resets it.
 An identity without a record has no counter.
 
+Browser origin: every request this application executes passes
+``interactive_login.cross_origin_refusal`` first. A refused request answers 403
+and no handler runs.
+
 Handlers that need the live request declare an unannotated ``_request``
 parameter, injected per dispatch.
 """
@@ -177,6 +188,7 @@ from genro_storage.exceptions import StorageError
 from kajenn.application import ApplicationGrammar
 from kajenn.auth.mixin import AUTHENTICATION_CODE, DEFAULT_CREDENTIAL_CACHE_TTL
 from kajenn.exceptions import HTTPForbidden, HTTPUnauthorized
+from kajenn.request import Request
 from kajenn.routed_application import RoutedApplication
 from kajenn.session import Avatar
 
@@ -184,6 +196,7 @@ from .auth_method import AuthMethod, AuthMethodRegistry, PasswordMethod
 from .auth_sections import GroupsSection, TagsSection, TokensSection, UsersSection
 from .auth_sections.tags_section import ADMIN_TAG, NEW_TAG_DEFAULTS
 from .auth_store import AUTHENTICATING_STATUS, TOKEN_PREFIX, USER_STATUSES, AuthStore, FileAuthStore
+from .interactive_login import PendingLogin, cross_origin_refusal
 from .oidc_method import OidcMethod
 
 __all__ = ["AuthApplicationBase", "AuthApplicationGrammar"]
@@ -767,6 +780,21 @@ class AuthApplicationBase(RoutedApplication):
             return {}
         return {"error": f"Unknown tags: {', '.join(unknown)}"}
 
+    def get_groups_refusal(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The ``{"error": ...}`` answer for a ``groups`` field the management refuses.
+
+        Refused: a ``groups`` value that is not a list of strings, and a code
+        that is not the code of a group record. Empty when ``body`` has no
+        ``groups`` field or every code is the code of a group record.
+        """
+        groups = body.get("groups", [])
+        if not (isinstance(groups, list) and all(isinstance(code, str) for code in groups)):
+            return {"error": "groups must be a list of group codes"}
+        unknown = [code for code in groups if self.store.get_group(code) is None]
+        if not unknown:
+            return {}
+        return {"error": f"Unknown groups: {', '.join(unknown)}"}
+
     def _bus_only(self, request: Any) -> None:
         """Refuse a caller that did not come through the KajennBus (403)."""
         if request is None or not request.scope.get("kajenn.kbus"):
@@ -820,29 +848,50 @@ class AuthApplicationBase(RoutedApplication):
     # ── routes called by a client ──────────────────────────────────────
 
     @route(media_type="application/json", openapi_method="post")
-    def login(
-        self, identity: str = "", password: str = "", group: str = "", _request=None
+    async def login(
+        self,
+        identity: str = "",
+        password: str = "",
+        group: str = "",
+        check_only: bool = False,
+        _request=None,
     ) -> dict[str, Any]:
-        """Verify the password and attach the avatar to the request's session.
+        """Verify the password; attach the avatar, or with ``check_only`` start a pending login.
 
         Every answer is counted in ``server.event_metrics`` as scheme ``password``:
-        ``refused`` when it has an ``error`` key, otherwise ``accepted``.
+        ``refused`` when it has an ``error`` key, otherwise ``accepted``. Any
+        pending login of the session is deleted first (``interactive_login``).
 
         Note:
             Route: POST /_auth/login
         """
-        answer = self._login(identity, password, group, _request)
+        session = self.login_session(_request)
+        PendingLogin(session).clear()
+        answer = await self._login(identity, password, group, check_only, session)
         outcome = "refused" if "error" in answer else "accepted"
         self.server.event_metrics.record_credential_check("password", outcome)
         return answer
 
-    def _login(self, identity: str, password: str, group: str, request: Any) -> dict[str, Any]:
-        """Verify the password and attach the avatar, returning the login answer."""
+    async def _login(
+        self, identity: str, password: str, group: str, check_only: bool, session: Any
+    ) -> dict[str, Any]:
+        """Verify the password, then attach the avatar or start the pending login."""
         if not identity or not password:
             return {"error": "Identity and password are required"}
-        user, refusal = self._verify_login(identity, password)
+        verified: tuple[dict[str, Any] | None, dict[str, Any]] = await self.server.run_sync(
+            self._verify_login, identity, password
+        )
+        user, refusal = verified
         if user is None:
             return refusal
+        if check_only:
+            challenge, seconds = PendingLogin(session).start(user)
+            return {
+                "challenge": challenge,
+                "groups": self.login_groups(user),
+                "primary_group": user.get("primary_group"),
+                "expires_in": seconds,
+            }
         active_group = group or None
         try:
             tags = self.store.get_user_tags(identity, active_group)
@@ -851,7 +900,7 @@ class AuthApplicationBase(RoutedApplication):
         if active_group is None:
             active_group = user.get("primary_group")
         avatar = Avatar(identity, tags, group=active_group)
-        request.session.attach_avatar(avatar)
+        session.attach_avatar(avatar)
         return {
             "identity": avatar.identity,
             "group": avatar.group,
@@ -859,7 +908,81 @@ class AuthApplicationBase(RoutedApplication):
             "groups": list(user.get("groups", [])),
         }
 
-    @route(media_type="application/json")
+    def login_groups(self, user: dict[str, Any]) -> list[str]:
+        """The groups of ``user`` that have a group record, in the order of the user record."""
+        return [code for code in user.get("groups", []) if self.store.get_group(code) is not None]
+
+    def login_session(self, request: Any) -> Any:
+        """The session of a login request, with ``Cache-Control: no-store`` on the answer.
+
+        Raises:
+            HTTPForbidden: The request has no session (the session middleware is off).
+        """
+        session = request.session if request is not None else None
+        if session is None:
+            raise HTTPForbidden("the login needs a session")
+        request.response.set_header("Cache-Control", "no-store")
+        return session
+
+    @route(media_type="application/json", openapi_method="post")
+    async def confirm_login(
+        self, challenge: str = "", group: str = "", _request=None
+    ) -> dict[str, Any]:
+        """Consume the pending login of ``challenge`` and attach the avatar (``interactive_login``).
+
+        No ``await`` runs between reading the pending login and attaching the
+        avatar: two confirmations of one challenge give at most one sign-in.
+
+        Note:
+            Route: POST /_auth/confirm_login
+        """
+        session = self.login_session(_request)
+        pending = PendingLogin(session)
+        record = pending.matching(challenge)
+        if record is None:
+            return {"error": "Sign in again"}
+        user = self.store.get_user(record["identity"])
+        if (
+            user is None
+            or not pending.is_current(record, user)
+            or user.get("status") != AUTHENTICATING_STATUS
+            or user.get("system", False)
+        ):
+            pending.clear()
+            return {"error": "Sign in again"}
+        groups = self.login_groups(user)
+        if not group and len(groups) > 1:
+            return {"error": "Select a group", "groups": groups}
+        pending.clear()
+        if not group and len(groups) == 1:
+            group = groups[0]
+        if group and group not in groups:
+            return {"error": "Sign in again"}
+        tags = self.store.get_user_tags(user["identity"], group or None)
+        avatar = Avatar(user["identity"], tags, group=group or None)
+        session.attach_avatar(avatar)
+        return {
+            "identity": avatar.identity,
+            "group": avatar.group,
+            "tags": avatar.tags,
+            "groups": groups,
+        }
+
+    @route(media_type="application/json", openapi_method="post")
+    def cancel_login(self, challenge: str = "", _request=None) -> dict[str, Any]:
+        """Delete the pending login of ``challenge``; another challenge changes nothing.
+
+        Note:
+            Route: POST /_auth/cancel_login
+        """
+        session = self.login_session(_request)
+        pending = PendingLogin(session)
+        cancelled = pending.matching(challenge) is not None
+        if cancelled:
+            pending.clear()
+        return {"cancelled": cancelled}
+
+    @route(media_type="application/json", openapi_method="post")
     def logout(self, _request=None) -> dict[str, Any]:
         """Delete the session of the request; no error when there is none.
 
@@ -871,8 +994,40 @@ class AuthApplicationBase(RoutedApplication):
         """
         session = _request.session if _request is not None else None
         if session is not None:
+            _request.response.set_header("Cache-Control", "no-store")
             self.server.session_store.delete(session.id)
         return {"status": "ok"}
+
+    @route(media_type="application/json")
+    def session_state(self, _request=None) -> dict[str, Any]:
+        """The identity and active group of the request's session: ``{identity, group}``.
+
+        Both are None for an anonymous session. A client reads it after a lost
+        answer, before it offers another sign-in.
+
+        Note:
+            Route: GET /_auth/session_state
+        """
+        root = _request.session.avatar() if _request is not None and _request.session else None
+        if _request is not None:
+            _request.response.set_header("Cache-Control", "no-store")
+        return {
+            "identity": root.identity if root is not None else None,
+            "group": root.group if root is not None else None,
+        }
+
+    async def execute(self, request: Request) -> Any:
+        """Refuse a browser request from another origin (``cross_origin_refusal``), then execute.
+
+        Raises:
+            HTTPForbidden: The origin rule refuses the request; no handler runs.
+        """
+        refusal = cross_origin_refusal(
+            request.scope, getattr(self.server, "external_url", None), self.http_channel
+        )
+        if refusal is not None:
+            raise HTTPForbidden(f"cross-origin request refused: {refusal}")
+        return await super().execute(request)
 
     @route(media_type="application/json")
     def login_methods(self) -> dict[str, Any]:

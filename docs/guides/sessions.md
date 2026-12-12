@@ -53,6 +53,19 @@ subclasses `SessionStore` or implements every method `SessionStore` declares.
 do nothing and return `0`: a store that persists on its own (a database,
 Redis) subclasses `SessionStore` and needs no snapshot.
 
+## Upgrading from 0.10.1
+
+The cookie now holds a random token. The session id stays on the server.
+A successful login replaces the token. Custom stores must implement
+`get_by_token(token)` and `renew_token(session)` and persist the token
+with the session. A call to `Session(session_id, avatar, ttl)` generates
+a fresh token automatically.
+
+The memory store skips entries without tokens when restoring a dump or a
+shutdown snapshot. Users must sign in again after the upgrade. Save any
+application data you need from old sessions before upgrading. User records,
+groups and password hashes live in the authentication store and are unaffected.
+
 ## The shutdown snapshot
 
 `server.session(save_path=...)` names a pickle file — `save_session=` is the

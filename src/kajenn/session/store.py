@@ -227,12 +227,15 @@ class MemorySessionStore(SessionStore):
     def load_snapshot(self, path: str | Path) -> int:
         """Repopulate the store from a ``save_snapshot`` file, dropping expired ones.
 
-        The TTL is the only filter: a session whose ``last_access`` is still
-        within its ``ttl`` comes back whole (data Bag included). Returns how
-        many sessions were restored.
+        A live session with a cookie token comes back whole (data Bag included).
+        Skip pre-token sessions: their old cookie contained the session id.
+        Return the number restored.
         """
         sessions: dict[str, Session] = pickle.loads(Path(path).read_bytes())
-        kept = {sid: session for sid, session in sessions.items() if not session.is_expired()}
+        kept = {
+            sid: session for sid, session in sessions.items()
+            if getattr(session, "token", None) and not session.is_expired()
+        }
         self._sessions.update(kept)
         self._tokens.update({session.token: sid for sid, session in kept.items()})
         return len(kept)
@@ -240,6 +243,8 @@ class MemorySessionStore(SessionStore):
     def restore(self, data: dict[str, Any]) -> None:
         """Restore non-expired sessions from ``dump()`` output (token, meta, avatars without tags)."""
         for session_id, session_data in data.items():
+            if not session_data.get("token"):
+                continue  # As for snapshots, pre-token sessions require a fresh sign-in.
             meta = session_data["meta"]
             avatars = session_data["avatars"]
             root = avatars.get(Session.ROOT_AVATAR_KEY)

@@ -168,6 +168,19 @@ class TestPurgeDeltaCheck:
 
 
 class TestSnapshot:
+    def test_snapshot_without_cookie_tokens_does_not_block_startup(self, tmp_path) -> None:
+        store = MemorySessionStore()
+        previous = store.create(avatar=Avatar("alice"))
+        del previous._token  # A 0.10.1 pickle has no token slot.
+        current = store.create(avatar=Avatar("bob"))
+        path = tmp_path / "sessions.pickle"
+        store.save_snapshot(path)
+        fresh = MemorySessionStore()
+        assert fresh.load_snapshot(path) == 1
+        assert fresh.get(previous.id) is None
+        assert fresh.get_by_token(previous.id) is None
+        assert fresh.get_by_token(current.token).id == current.id
+
     def test_roundtrip_keeps_avatar_and_data(self, tmp_path) -> None:
         store = MemorySessionStore(default_ttl=3600)
         session = store.create(avatar=Avatar("alice", ["admin"]))
@@ -316,6 +329,18 @@ class TestCustomStoreSnapshot:
 
 
 class TestMemoryStoreRestore:
+    def test_restore_skips_pre_token_sessions(self) -> None:
+        store = MemorySessionStore()
+        previous = store.create(avatar=Avatar("alice"))
+        current = store.create(avatar=Avatar("bob"))
+        dumped = store.dump()
+        del dumped[previous.id]["token"]
+        fresh = MemorySessionStore()
+        fresh.restore(dumped)
+        assert fresh.get(previous.id) is None
+        assert fresh.get_by_token(previous.id) is None
+        assert fresh.get_by_token(current.token).id == current.id
+
     def test_restore_drops_expired_session(self) -> None:
         store = MemorySessionStore(default_ttl=3600)
         session = store.create(avatar=Avatar("bob"))
@@ -330,6 +355,11 @@ class TestMemoryStoreRestore:
 
 
 class TestSessionUnit:
+    def test_three_argument_constructor_generates_a_separate_cookie_token(self) -> None:
+        session = Session("sid", None, 3600)
+        assert session.token and session.token != session.id
+        assert session.token != Session("sid", None, 3600).token
+
     def test_session_holds_avatar_and_bag(self) -> None:
         session = Session("sid", avatar=Avatar("alice"), ttl=3600, token="tok")
         assert (session.id, session.token) == ("sid", "tok")

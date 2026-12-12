@@ -229,14 +229,46 @@ Called by a client:
   group of the user. A refusal answers `200` with `{"error": ...}` and
   attaches nothing: a missing identity or password, wrong credentials, an
   active lockout, a group the user does not belong to.
+- `POST /_auth/login` with `check_only: true` — the first step of an
+  interactive login. It verifies the password with the same lockout, but
+  attaches **no** avatar. The answer is `{challenge, groups, primary_group,
+  expires_in}`; `groups` lists the groups of the user that have a record.
+- `POST /_auth/confirm_login` with `{"challenge", "group"}` — the second step.
+  The challenge is good once, for 180 seconds, and only in the session that
+  received it. `_auth` reads the user again: a change of status, password or
+  groups after the first step refuses the login. With more than one group,
+  `group` is mandatory: an empty `group` answers `{"error": "Select a group",
+  "groups"}` and keeps the challenge. With one group, the group is that one.
+  With no group, the tags are the personal tags. Success attaches the avatar
+  and renews the session cookie, as `/_auth/login` does.
+- `POST /_auth/cancel_login` with `{"challenge"}` — discards the first step;
+  answers `{"cancelled": bool}`.
+- `GET /_auth/session_state` — `{identity, group}` of the session, or `null`
+  values for an anonymous session.
 - `POST /_auth/logout` — deletes the session of the request, the one its
   cookie names; answers `{"status": "ok"}`. A request without a session
-  cookie deletes nothing.
+  cookie deletes nothing. `GET /_auth/logout` answers `405`.
 - `GET /_auth/login_methods` — public: `{"methods": [descriptor, ...]}`. The
   password method comes first (`{"id": "password", "kind": "form", "label",
   "action": "/_auth/login"}`), then one `redirect` method per OIDC provider.
 
-All of them answer JSON; `_auth` serves no HTML login page.
+All of them answer JSON with `Cache-Control: no-store`. `AuthApplicationBase`
+serves no HTML login page; `GramlotAuthApplication` adds one (see
+[The administration pages](#the-administration-pages)).
+
+### Browser origin
+
+Every request to `_auth` with a method other than `GET`, `HEAD` and `OPTIONS`
+passes an origin check before its handler runs. The check refuses with `403`:
+
+- a `Sec-Fetch-Site` header equal to `cross-site` or `same-site`;
+- an `Origin` header that is not a valid origin, or that is `null`;
+- an `Origin` whose host differs from the `Host` header and from the
+  `external_url` of the server.
+
+A request without `Origin` passes: it does not come from a browser page. A
+request with an `Authorization` header passes: a browser does not add that
+header to a cross-site request by itself. KajennBus calls pass.
 
 Management, every route asking `AUTH_ADMIN`: `/_auth/users/...`,
 `/_auth/groups/...`, `/_auth/tags/...`, `/_auth/tokens/...`. The
@@ -441,6 +473,91 @@ password: the password of the previous log stops working, and the tokens
 issued to `_temporary_admin` are deleted. A restart on a site with an
 administrator deletes `_temporary_admin` and logs no password. Until then the
 password in the log opens `AUTH_ADMIN` to whoever reads the log.
+
+## The administration pages
+
+`kajenn.auth_app.ui.GramlotAuthApplication` is `AuthApplicationBase` with two
+Gramlot pages under `/_auth/ui`. Install the optional dependencies:
+
+```bash
+pip install "kajenn[auth-ui]"
+```
+
+The core of Kajenn does not import Gramlot. Only `kajenn.auth_app.ui` needs it.
+
+Declare the application with the code `_auth`:
+
+```python
+apps.application(code="_auth", app_class=GramlotAuthApplication)
+```
+
+The pages:
+
+- `/_auth/ui/login` — public. It asks for the user name and the password.
+  When they are valid and the user has more than one group, it asks for the
+  group. Cancel leaves the session anonymous. A `next` query parameter with a
+  local path is the page to open after the login.
+- `/_auth/ui/` — needs `AUTH_ADMIN`. It has four tabs: users, groups, tags and
+  API tokens. Each tab has a searchable list. A double click on a row opens
+  the form of the record in a dialog; New opens an empty form. A save that
+  succeeds closes the dialog. After the issue of a token the dialog stays open
+  and shows the key.
+  The pages call the management routes, so their rules and their credential
+  cache invalidation apply. A new API key is shown once, after the issue.
+
+The records stay in the `AuthStore` of `_auth`: the file store by default, or
+the class of the `store` option.
+
+The login page has optional parts. Each one is absent when its option is not set:
+
+- `login_icon` — the URL of an image above the form.
+- `forgot_password_url` — the URL of a "Forgot password?" link.
+- `register_url` — the URL of a "Register" link.
+
+```python
+apps.application(code="_auth", app_class=GramlotAuthApplication,
+                 login_icon="/static/brand.svg", register_url="/join")
+```
+
+Each OIDC provider of `_auth` adds a button to the form. The provider page
+opens in the whole window, then the login returns to the page that asked for it.
+Kajenn does not supply the pages of the two links.
+
+### The first administrator
+
+1. Start the site with an empty store.
+2. Read the password of `_temporary_admin` in the server log.
+3. Open `/_auth/ui/` and sign in as `_temporary_admin`.
+4. Create a user with status `confirmed`, a password and `AUTH_ADMIN` (as a
+   personal tag or through a group).
+
+The page refuses an administrator without a password or with another status:
+nobody could sign in after the removal of `_temporary_admin`. The save removes
+`_temporary_admin`, so its session ends and the page shows the login again.
+
+### The login dialog of a protected Gramlot page
+
+With `GramlotAuthApplication` at `_auth`, every Gramlot application of the
+server (`gramlot_py_server.kajenn.Application`) adds a server adapter to its
+pages. The adapter changes the browser behaviour of a page whose `main` call
+fails:
+
+- `not_authenticated` — the page build stops and the adapter opens
+  `/_auth/ui/login` in a dialog over the page. After the login, the adapter
+  sends the `main` call again and the build continues, without a new load of
+  the page. Cancel closes the dialog and shows a Sign in command.
+- `not_authorized` — the adapter shows "Access denied" and a Sign out command.
+
+The adapter does not change other calls. An endpoint or a source answers its
+error envelope (`not_authenticated`, `not_authorized`) as before, never HTML.
+The adapter repeats only the `main` call: a refused write stays refused.
+
+The rule of a page is `Page.pageAuthTags()`; an `@endpoint(auth=...)` or a
+`@source(auth=...)` rule replaces it for that method. The rules read the tags
+of the avatar: the personal tags and the tags of the active group only.
+
+A WebSocket channel of a page reads the session at each call. A logout, a
+deleted user or a changed tag applies to the next call on an open socket.
 
 ## OIDC
 

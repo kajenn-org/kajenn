@@ -55,6 +55,7 @@ middleware clears the flag with ``clear_dirty()`` after a successful save.
 
 from __future__ import annotations
 
+import secrets
 import time
 import types
 from typing import Any, Mapping
@@ -73,11 +74,11 @@ class Session:
 
     ROOT_AVATAR_KEY = "root"
 
-    def __init__(self, session_id: str, avatar: Avatar | None, ttl: int, token: str) -> None:
-        """Initialize the session with its id, its root avatar, a TTL and its cookie token."""
+    def __init__(self, session_id: str, avatar: Avatar | None, ttl: int, token: str | None = None) -> None:
+        """Generate an independent cookie token when a caller supplies only the id, avatar and TTL."""
         now = time.time()
         self._id = session_id
-        self._token = token
+        self._token = secrets.token_urlsafe(32) if token is None else token
         self._meta: dict[str, Any] = {"created_at": now, "last_access": now, "ttl": ttl}
         self._data = Bag()
         self._avatars: dict[str, Avatar] = {}
