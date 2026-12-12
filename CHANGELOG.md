@@ -7,12 +7,21 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-12
+
+### Installation
+
+Install the core with `pip install kajenn==0.10.2`. Password login and
+file storage work without Gramlot or a database. The optional
+`kajenn[auth-ui]` extra requires both `gramlot` and `gramlot-py-server`
+0.6.0 or later. It will become installable from PyPI once both packages
+are available there.
+
 ### Added
 
-- Install `kajenn[auth-ui]` for the optional Gramlot administration pages at
-  `/_auth/ui/`, including users, groups, tags and API tokens. File storage
-  works without a database. The example in `examples/auth_ui` includes a
-  protected page that opens the login dialog.
+- The optional Gramlot administration pages at `/_auth/ui/` manage users,
+  groups, tags and API tokens. The example in `examples/auth_ui` includes
+  a protected page that opens the login dialog.
 - Password sign-in supports choosing an active group after credentials have
   been checked. The authentication management tools are available through MCP.
 
