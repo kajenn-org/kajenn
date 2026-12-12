@@ -70,7 +70,8 @@ class Page(BasePage):
 '''
 
 
-def build_server(tmp_path: Path, *, seeded: bool = True, key: str | None = None) -> AsgiServer:
+def build_server(tmp_path: Path, *, seeded: bool = True, key: str | None = None,
+                 **auth_options: Any) -> AsgiServer:
     """``_auth`` with its Gramlot pages and the protected page at ``/stock``.
 
     ``tmp_path`` keeps the files: a second server on it reads the same records.
@@ -88,7 +89,7 @@ def build_server(tmp_path: Path, *, seeded: bool = True, key: str | None = None)
 
         def applications_section(self, cfg: Any) -> None:
             apps = cfg.applications()
-            apps.application(code="_auth", app_class=GramlotAuthApplication)
+            apps.application(code="_auth", app_class=GramlotAuthApplication, **auth_options)
             apps.application(code="stock", mount="stock", app_class=GramlotApplication,
                              pages=str(pages)).request(body="raw")
 
@@ -225,6 +226,24 @@ class TestProtectedPage:
 
 
 class TestLoginPage:
+    async def test_no_icon_and_no_links_by_default(self, server: AsgiServer) -> None:
+        async with client_of(server) as client:
+            login = await Page.open(client, "/_auth/ui", "/login")
+            source = (await login.envelope("main", content_type="source")).text
+            for element_id in ("login-icon", "login-forgot", "login-register", "login-providers"):
+                assert element_id not in source
+
+    async def test_icon_and_links_when_configured(self, tmp_path: Path) -> None:
+        built = build_server(tmp_path, login_icon="/static/brand.svg",
+                             forgot_password_url="/help/password", register_url="/join")
+        await start_server(built)
+        async with client_of(built) as client:
+            login = await Page.open(client, "/_auth/ui", "/login")
+            source = (await login.envelope("main", content_type="source")).text
+            for text in ("login-icon", "/static/brand.svg", "login-forgot", "/help/password",
+                         "login-register", "/join"):
+                assert text in source
+
     async def test_the_login_page_is_public(self, server: AsgiServer) -> None:
         async with client_of(server) as client:
             login = await Page.open(client, "/_auth/ui", "/login")

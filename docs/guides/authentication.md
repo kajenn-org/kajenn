@@ -505,6 +505,21 @@ The pages:
 The records stay in the `AuthStore` of `_auth`: the file store by default, or
 the class of the `store` option.
 
+The login page has optional parts. Each one is absent when its option is not set:
+
+- `login_icon` — the URL of an image above the form.
+- `forgot_password_url` — the URL of a "Forgot password?" link.
+- `register_url` — the URL of a "Register" link.
+
+```python
+apps.application(code="_auth", app_class=GramlotAuthApplication,
+                 login_icon="/static/brand.svg", register_url="/join")
+```
+
+Each OIDC provider of `_auth` adds a button to the form. The provider page
+opens in the whole window, then the login returns to the page that asked for it.
+Kajenn does not supply the pages of the two links.
+
 ### The first administrator
 
 1. Start the site with an empty store.
@@ -524,14 +539,15 @@ server (`gramlot_py_server.kajenn.Application`) adds a server adapter to its
 pages. The adapter changes the browser behaviour of a page whose `main` call
 fails:
 
-- `not_authenticated` — the adapter opens `/_auth/ui/login` in a dialog over
-  the page. After the login, the page loads again at the same address. Cancel
-  closes the dialog and shows a Sign in command.
+- `not_authenticated` — the page build stops and the adapter opens
+  `/_auth/ui/login` in a dialog over the page. After the login, the adapter
+  sends the `main` call again and the build continues, without a new load of
+  the page. Cancel closes the dialog and shows a Sign in command.
 - `not_authorized` — the adapter shows "Access denied" and a Sign out command.
 
 The adapter does not change other calls. An endpoint or a source answers its
 error envelope (`not_authenticated`, `not_authorized`) as before, never HTML.
-The adapter does not repeat a call: a refused write stays refused.
+The adapter repeats only the `main` call: a refused write stays refused.
 
 The rule of a page is `Page.pageAuthTags()`; an `@endpoint(auth=...)` or a
 `@source(auth=...)` rule replaces it for that method. The rules read the tags

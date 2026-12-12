@@ -130,8 +130,25 @@ class AuthUiPages(GramlotApplication):
 class GramlotAuthApplication(AuthApplicationBase):
     """The ``_auth`` application with the Gramlot pages of ``/_auth/ui`` (module doc)."""
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        login_icon: str | None = None,
+        forgot_password_url: str | None = None,
+        register_url: str | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """Build the application.
+
+        Args:
+            login_icon: URL of an image shown above the login form. None shows no image.
+            forgot_password_url: URL of the "Forgot password?" link. None shows no link.
+            register_url: URL of the "Register" link. None shows no link.
+            **kwargs: The options of ``AuthApplicationBase``.
+        """
         super().__init__(**kwargs)
+        self.login_icon = login_icon
+        self.forgot_password_url = forgot_password_url
+        self.register_url = register_url
         self._ui_pages = AuthUiPages(self)
 
     @AuthApplicationBase.server.setter  # type: ignore[attr-defined]

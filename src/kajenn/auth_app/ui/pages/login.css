@@ -3,3 +3,6 @@
 .kajenn-auth-card { width: min(24rem, 100%); }
 .kajenn-auth-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 .kajenn-auth-error { color: var(--gramlot-error, #b3261e); min-height: 1.2em; }
+.kajenn-auth-icon { display: block; max-width: 96px; max-height: 96px; margin: 0 auto 8px; }
+.kajenn-auth-providers { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.kajenn-auth-links { display: flex; justify-content: space-between; margin-top: 16px; }

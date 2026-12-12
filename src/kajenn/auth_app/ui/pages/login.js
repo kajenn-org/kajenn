@@ -194,6 +194,14 @@ export class Logic {
         }
     }
 
+    openProvider(node, {url}) {
+        // The provider page refuses to load in a frame: open it in the top window, back to the page after login.
+        const target = new URL(url, ORIGIN);
+        const back = new URL(this.next, window.location.href);
+        target.searchParams.set('next', back.pathname + back.search);
+        window.top.location.assign(target.href);
+    }
+
     async signOut(node) {
         await this.page.rpc.call('data', 'sign_out', {});
         window.location.reload();

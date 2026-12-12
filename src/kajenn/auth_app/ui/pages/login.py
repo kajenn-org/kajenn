@@ -43,6 +43,8 @@ class Page(BasePage):
         pane.dataSetter(".groupValues", "")
         pane.dataController(func="start", _onStart=True)
         card = pane.section(class_="kajenn-auth-card")
+        if self.auth.login_icon:
+            card.img(src=self.auth.login_icon, alt="", class_="kajenn-auth-icon", id="login-icon")
         card.h1("Sign in", id="login-title")
         signed = card.div(hidden="^.signedIn:=!{}", id="login-session")
         facts = signed.formlet(columns=1)
@@ -63,6 +65,20 @@ class Page(BasePage):
                        disabled="^.committing").dataController(func="cancel")
         actions.button("Sign in", id="login-submit", disabled="^.busy").dataController(
             func="signIn", identity="=.identity", password="=.password", group="=.group")
+        providers = [method for method in self.auth.auth_method_registry.descriptor_list
+                     if method["kind"] != "form"]
+        if providers:
+            others = form.div(class_="kajenn-auth-providers", hidden="^.choosing", id="login-providers")
+            for method in providers:
+                others.button(method["label"], id=f"login-provider-{method['id']}").dataController(
+                    func="openProvider", url=method["url"])
+        links = [(label, url, link_id) for label, url, link_id in (
+            ("Forgot password?", self.auth.forgot_password_url, "login-forgot"),
+            ("Register", self.auth.register_url, "login-register")) if url]
+        if links:
+            bottom = form.div(class_="kajenn-auth-links", hidden="^.choosing", id="login-links")
+            for label, url, link_id in links:
+                bottom.a(label, href=url, target="_top", id=link_id)
 
     @endpoint
     async def session_state(self, **kwargs):
