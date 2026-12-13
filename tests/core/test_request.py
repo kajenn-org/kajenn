@@ -26,7 +26,7 @@ kwargs. A content-type the core cannot decode is refused with 415 while
 decoding and kept whole for an application whose recipe declares
 ``request(body="raw")`` (issues #87, #91).
 
-``request.db()`` and ``request.async_db()`` are exercised end-to-end through
+``request.db`` and ``request.async_db`` are exercised end-to-end through
 the server: one take per call, the same object for both, one release at the
 end of the call (the full contract lives in ``test_db.py``).
 """
@@ -475,7 +475,7 @@ class CountingHandler(DbHandlerBase):
 
 
 class DbApp(BaseApplication):
-    """A bare application whose request takes ``db()`` twice and ``async_db()`` once."""
+    """A bare application whose request takes ``db`` twice and ``async_db`` once."""
 
     def __init__(self, **kwargs: Any) -> None:
         self.seen: dict[str, Any] = kwargs.pop("seen")
@@ -484,9 +484,9 @@ class DbApp(BaseApplication):
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         request = Request(scope, receive, application=self)
         await request.init()
-        self.seen["db"] = request.db()
-        self.seen["db_again"] = request.db()
-        self.seen["async_db"] = request.async_db()
+        self.seen["db"] = request.db
+        self.seen["db_again"] = request.db
+        self.seen["async_db"] = request.async_db
         await request.response(scope, receive, send)
 
 

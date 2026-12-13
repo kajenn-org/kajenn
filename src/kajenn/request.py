@@ -68,8 +68,9 @@ the base; a form body — urlencoded OR multipart — is merged field by field
 ``doc`` as an ``UploadedFile``); a hydrated body is passed whole as
 ``body_data``; an undecoded body as ``body_raw``; an empty body adds nothing.
 
-``db(name=None)`` and ``async_db(name=None)`` are the owning application's:
-the object the current call took for that database, and its awaitable face.
+``db`` and ``async_db`` are the owning application's: the object the current
+call took for the default database, and its awaitable face. ``get_db(name)``
+and ``get_async_db(name)`` give the same for database ``name``.
 Auth and session ride the scope (``scope["auth"]`` — an ``Avatar`` or ``None``
 — and ``scope["session"]``), set by the middleware chain.
 """
@@ -428,17 +429,27 @@ class Request:
         """The session object attached by ``SessionMiddleware``, or ``None``."""
         return self._scope.get("session")
 
-    def db(self, name: str | None = None) -> Any:
-        """The object database ``name`` gives this call, for a sync handler.
+    @property
+    def db(self) -> Any:
+        """The object the default database gives this call, for a sync handler.
 
         The owning application's ``db``: its name rule, one take per name per
         call, the release at the end of the call.
         """
-        return self.application.db(name)
+        return self.application.db
 
-    def async_db(self, name: str | None = None) -> Any:
-        """The awaitable face of ``db(name)``, for an ``async def`` handler."""
-        return self.application.async_db(name)
+    def get_db(self, name: str | None = None) -> Any:
+        """The object database ``name`` gives this call: the application's ``get_db``."""
+        return self.application.get_db(name)
+
+    @property
+    def async_db(self) -> Any:
+        """The awaitable face of ``db``, for an ``async def`` handler."""
+        return self.application.async_db
+
+    def get_async_db(self, name: str | None = None) -> Any:
+        """The awaitable face of ``get_db(name)``: the application's ``get_async_db``."""
+        return self.application.get_async_db(name)
 
     def handler_kwargs(self) -> dict[str, Any]:
         """Build the kwargs a route handler is called with (query + body).
