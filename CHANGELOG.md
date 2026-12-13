@@ -7,6 +7,18 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-13
+
+### Breaking
+
+- `db` and `async_db` are properties. They give the default database of the
+  current call. Replace `db()` with `db` and `async_db()` with `async_db`.
+- `get_db(name)` and `get_async_db(name)` give the database `name`. Replace
+  `db("name")` with `get_db("name")` and `async_db("name")` with
+  `get_async_db("name")`.
+- The change applies to `self` in an application and to `_request` in a
+  route.
+
 ## [0.10.2] - 2026-12-12
 
 ### Installation
