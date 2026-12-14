@@ -362,11 +362,16 @@ class BaseApplication:
 
     @property
     def async_db(self) -> Any:
-        """The awaitable face of ``db``. The same object as ``get_async_db()``."""
+        """The awaitable face of ``db``, as ``get_async_db()`` gives it.
+
+        The handler's ``async_view`` makes the view. With ``DbHandlerBase``,
+        each access gives a new view. Every view wraps the same object that
+        ``db`` gives in this call.
+        """
         return self.get_async_db()
 
     def get_async_db(self, name: str | None = None) -> Any:
-        """The awaitable face of ``get_db(name)``: the same taken object, through its handler."""
+        """The awaitable face of ``get_db(name)``: a view of the taken object, made by its handler."""
         resolved = self.database_name(name)
         taken = self.server.take_database(resolved)
         return self.server.databases[resolved].async_view(taken)
