@@ -25,8 +25,9 @@ two routes, so the registry attaches it under ``/_auth/oidc:<code>/``:
   endpoint, with the ``nonce``.
 - ``GET /_auth/oidc:<code>/callback?state=...&code=...`` — the provider sends
   the browser here. It refuses an ``error`` answer of the provider and an
-  ``iss`` parameter other than ``issuer`` (RFC 9207); ``session_state``, which
-  some providers add, is accepted and not used. It checks the ``state``,
+  ``iss`` parameter other than ``issuer`` (RFC 9207). It ignores every other
+  parameter (RFC 6749, 4.1.2): ``session_state`` of Keycloak, ``scope``,
+  ``authuser``, ``prompt`` and ``hd`` of Google. It checks the ``state``,
   exchanges the ``code`` on the provider's token endpoint (PKCE verifier,
   ``client_secret`` when declared), verifies the ``id_token`` (RS256 on the
   provider's JWKS, audience = ``client_id``, issuer = ``issuer``, ``nonce`` =
@@ -238,12 +239,15 @@ class OidcMethod(AuthMethod):
         state: str = "",
         code: str = "",
         iss: str = "",
-        session_state: str = "",
         error: str = "",
         error_description: str = "",
         _request=None,
+        **other_params: Any,
     ) -> str:
         """Close the flow: check state, exchange, verify, find the user, attach, redirect.
+
+        ``other_params`` collects the parameters that a provider adds and the
+        flow does not use. They are ignored (RFC 6749, 4.1.2).
 
         The callback is counted in ``server.event_metrics`` as scheme ``oidc``:
         ``accepted`` on redirect, ``refused`` on HTTPBadRequest or HTTPForbidden.

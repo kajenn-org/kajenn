@@ -532,7 +532,9 @@ and their record is not written; a `waiting` user is refused and takes the
 fields, so whoever approves it reads them.
 
 The avatar of a provider login carries the user's primary group and its tags
-from the store, as a password login. The callback answers:
+from the store, as a password login. The callback ignores the parameters
+that it does not use, for example `session_state` of Keycloak and `scope`,
+`authuser`, `prompt` and `hd` of Google. The callback answers:
 
 - `302` to the stored `next` on success;
 - `400` for a flow error: an `error` parameter from the provider (the login

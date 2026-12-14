@@ -476,6 +476,17 @@ class TestProviderAnswer:
         )
         assert status(sent) == 302
 
+    async def test_the_parameters_that_google_adds_are_ignored(self, tmp_path: Path) -> None:
+        server = await started(tmp_path)
+        cookie, state = await begin_flow(server)
+        sent = await drive(
+            server,
+            f"{CALLBACK}?state={state}&code=c&iss={ISSUER}"
+            "&scope=email+openid+profile&authuser=0&prompt=consent&hd=example.com",
+            cookie=cookie,
+        )
+        assert status(sent) == 302
+
     async def test_an_error_of_the_provider_answers_400_and_attaches_nothing(
         self, tmp_path: Path
     ) -> None:
