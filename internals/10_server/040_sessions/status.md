@@ -22,11 +22,11 @@ makes `is_expired` true (session.py:135-141; test `test_zero_ttl_is_expired`).
 
 `get` drops an expired session and refreshes the clock for a live one. A mass
 purge is checked on create after `PURGE_INTERVAL` (300 seconds), without a
-background purge task. `SessionMiddleware` only saves dirty sessions and only
-issues a cookie on creation; its cookie lifetime is server TTL multiplied by 24.
+background purge task. `SessionMiddleware` only saves dirty sessions and
+issues a cookie on creation and on a token renewed at login; its cookie lifetime is server TTL multiplied by 24.
 
-`/_auth/logout` deletes the supplied session id and answers
-`{"status": "ok"}` even when the id is missing or unknown. It declares no
+`/_auth/logout` deletes the session of the request and answers
+`{"status": "ok"}` also when the request has no session. It declares no
 `auth_rule`. Session deletion also occurs when `AuthMixin.authenticate`
 receives a refusal from `/_auth/avatar`: the session's stored identity and
 group no longer authenticate.

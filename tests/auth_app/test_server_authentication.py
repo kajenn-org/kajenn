@@ -139,18 +139,18 @@ def basic(identity: str, password: str) -> list[tuple[bytes, bytes]]:
     return [(b"authorization", f"Basic {value}".encode())]
 
 
-def cookie(session_id: str) -> list[tuple[bytes, bytes]]:
-    return [(b"cookie", f"session_id={session_id}".encode())]
+def cookie(token: str) -> list[tuple[bytes, bytes]]:
+    return [(b"cookie", f"session_id={token}".encode())]
 
 
 async def login(server: AsgiServer) -> str:
-    """Log alice in through ``/_auth/login``; return the session id."""
-    status, answer, _ = await call(
+    """Log alice in through ``/_auth/login``; return the session token of its ``Set-Cookie``."""
+    status, answer, headers = await call(
         server, "/_auth/login", method="POST", body={"identity": "alice", "password": "wonder"}
     )
-    assert status == 200 and "session_id" in answer, answer
-    session_id: str = answer["session_id"]
-    return session_id
+    assert status == 200 and answer["identity"] == "alice", answer
+    token: str = headers["set-cookie"].split(";")[0].split("=", 1)[1]
+    return token
 
 
 async def tools_call(server: AsgiServer, name: str, headers: list[tuple[bytes, bytes]]) -> Any:
@@ -225,8 +225,8 @@ class TestTheSameAvatarOnEveryFace:
         assert answer.data == ALICE
         status, relayed, _ = await call(server, "/tools/relay", headers=bearer(token))
         assert (status, relayed) == (200, ALICE)
-        session_id = await login(server)
-        status, by_session, _ = await call(server, "/tools/whoami", headers=cookie(session_id))
+        session_token = await login(server)
+        status, by_session, _ = await call(server, "/tools/whoami", headers=cookie(session_token))
         assert (status, by_session) == (200, ALICE)
 
     async def test_a_basic_header_is_verified_by_auth(self) -> None:
@@ -304,7 +304,7 @@ class TestAServerWithoutAuth:
         # wf:contract: without _auth, a session holding a root avatar gives the handler none.
         server = make_server(with_auth=False)
         session = server.session_store.create(Avatar("alice", ["admin"], group="staff"))
-        status, answer, _ = await call(server, "/tools/whoami", headers=cookie(session.id))
+        status, answer, _ = await call(server, "/tools/whoami", headers=cookie(session.token))
         assert (status, answer) == (200, None)
 
 
@@ -316,47 +316,47 @@ class TestAStatusThatStopsAuthenticating:
         # wf:contract: session is gone from the store.
         server = await seeded()
         token = issue_token(server, "alice")
-        session_id = await login(server)
+        session_token = await login(server)
         assert (await call(server, "/tools/secret", headers=bearer(token)))[0] == 200
-        assert (await call(server, "/tools/secret", headers=cookie(session_id)))[0] == 200
+        assert (await call(server, "/tools/secret", headers=cookie(session_token)))[0] == 200
         add_user(
             server, "alice", ["reports"], status="banned", groups=["staff"], primary_group="staff"
         )
         assert (await call(server, "/tools/secret", headers=bearer(token)))[0] == 200
-        assert (await call(server, "/tools/secret", headers=cookie(session_id)))[0] == 200
+        assert (await call(server, "/tools/secret", headers=cookie(session_token)))[0] == 200
         server.forget_all_credentials()
         assert (await call(server, "/tools/secret", headers=bearer(token)))[0] == 401
-        assert (await call(server, "/tools/secret", headers=cookie(session_id)))[0] == 401
-        assert server.session_store.get(session_id) is None
+        assert (await call(server, "/tools/secret", headers=cookie(session_token)))[0] == 401
+        assert server.session_store.get_by_token(session_token) is None
 
     async def test_without_cache_the_refusal_is_immediate(self) -> None:
         # wf:contract: with cache_ttl=0 a banned alice is refused at the next request, by
         # wf:contract: token and by session.
         server = await seeded(cache_ttl=0)
         token = issue_token(server, "alice")
-        session_id = await login(server)
+        session_token = await login(server)
         assert (await call(server, "/tools/secret", headers=bearer(token)))[0] == 200
-        assert (await call(server, "/tools/secret", headers=cookie(session_id)))[0] == 200
+        assert (await call(server, "/tools/secret", headers=cookie(session_token)))[0] == 200
         add_user(
             server, "alice", ["reports"], status="banned", groups=["staff"], primary_group="staff"
         )
         assert (await call(server, "/tools/secret", headers=bearer(token)))[0] == 401
-        assert (await call(server, "/tools/secret", headers=cookie(session_id)))[0] == 401
-        assert server.session_store.get(session_id) is None
+        assert (await call(server, "/tools/secret", headers=cookie(session_token)))[0] == 401
+        assert server.session_store.get_by_token(session_token) is None
 
     async def test_a_tag_taken_from_the_group_leaves_the_live_session(self) -> None:
         # wf:contract: after login, the group staff loses its admin tag: once the cache is
         # wf:contract: emptied the same session answers 403 on /tools/secret and whoami shows
         # wf:contract: the tags without admin; the session is still there.
         server = await seeded()
-        session_id = await login(server)
-        assert (await call(server, "/tools/secret", headers=cookie(session_id)))[0] == 200
+        session_token = await login(server)
+        assert (await call(server, "/tools/secret", headers=cookie(session_token)))[0] == 200
         server.applications["_auth"].store.save_group({"code": "staff", "tags": []})
         server.forget_all_credentials()
-        assert (await call(server, "/tools/secret", headers=cookie(session_id)))[0] == 403
-        _, answer, _ = await call(server, "/tools/whoami", headers=cookie(session_id))
+        assert (await call(server, "/tools/secret", headers=cookie(session_token)))[0] == 403
+        _, answer, _ = await call(server, "/tools/whoami", headers=cookie(session_token))
         assert answer == {"identity": "alice", "group": "staff", "tags": ["reports"]}
-        assert server.session_store.get(session_id) is not None
+        assert server.session_store.get_by_token(session_token) is not None
 
 
 class TestAvatarDataLivesForTheRequest:
@@ -387,11 +387,12 @@ class TestTheSessionKeepsIdentityAndGroup:
         # wf:contract: tags; a fresh server that restores it gives the handler ALICE, the
         # wf:contract: tags read from its _auth.
         server = await seeded()
-        session_id = await login(server)
+        session_token = await login(server)
+        session_id = server.session_store.get_by_token(session_token).id
         dumped = server.session_store.dump()
         assert dumped[session_id]["avatars"]["root"] == {"identity": "alice", "group": "staff"}
         restored = await seeded()
         restored.session_store.restore(dumped)
-        status, answer, _ = await call(restored, "/tools/whoami", headers=cookie(session_id))
+        status, answer, _ = await call(restored, "/tools/whoami", headers=cookie(session_token))
         assert (status, answer) == (200, ALICE)
         assert sorted(restored.session_store.get(session_id).avatar().tags) == ALICE["tags"]

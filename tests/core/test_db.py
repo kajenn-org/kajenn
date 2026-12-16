@@ -125,50 +125,50 @@ class Shop(RoutedApplication):
 
     @route(channel_channels="api,wsx")
     def sync_take(self, _request=None) -> dict[str, Any]:
-        first = _request.db()
-        again = _request.db()
+        first = _request.db
+        again = _request.db
         self.seen["sync"] = (first, again)
         return {"name": first.name}
 
     @route()
     async def async_take(self, _request=None) -> dict[str, Any]:
-        view = _request.async_db()
+        view = _request.async_db
         name, thread = await view.fetch()
-        self.seen["async"] = (view, _request.db(), thread)
+        self.seen["async"] = (view, _request.db, thread)
         return {"name": name, "table": view.table("t")}
 
     @route()
     def named(self, _request=None) -> dict[str, Any]:
         self.seen["named"] = {
-            "archive": _request.db("shop:archive"),
-            "reports": _request.db("reports"),
-            "audit": _request.db("audit"),
-            "default": _request.db(),
+            "archive": _request.get_db("shop:archive"),
+            "reports": _request.get_db("reports"),
+            "audit": _request.get_db("audit"),
+            "default": _request.db,
         }
         return {}
 
     @route()
     async def hang(self, _request=None) -> None:
-        _request.db()
+        _request.db
         self.taken.set()
         await asyncio.Event().wait()
 
     @route()
     def sync_hold(self, _request=None) -> None:
-        _request.db()
+        _request.db
         self.hold()
 
     @route()
     async def async_hold(self, _request=None) -> None:
-        await _request.async_db().hold(self.hold)
+        await _request.async_db.hold(self.hold)
 
     @route()
     def task_sync(self) -> str:
-        return self.db().name
+        return self.db.name
 
     @route()
     async def task_async(self) -> str:
-        name, _ = await self.async_db().fetch()
+        name, _ = await self.async_db.fetch()
         return name
 
 

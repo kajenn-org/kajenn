@@ -100,7 +100,7 @@ class TestServerEndpoints:
         props = login["post"]["requestBody"]["content"]["application/json"]["schema"][
             "properties"
         ]
-        assert set(props) == {"identity", "password", "group"}
+        assert set(props) == {"identity", "password", "group", "check_only"}
         assert "_request" not in props and "request" not in props
 
 

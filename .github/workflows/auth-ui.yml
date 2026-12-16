@@ -1,0 +1,60 @@
+name: Auth UI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  auth-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Until the companion releases are published, exercise the agreed pair
+      # on develop. A release PR must resolve the actual public extra.
+      - uses: actions/checkout@v4
+        if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
+        with:
+          repository: gramlot-org/gramlot
+          ref: f090598c8e90c9ce69bac113a3b536e9a951e642
+          path: .companions/gramlot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
+        with:
+          repository: gramlot-org/gramlot-py-server
+          ref: 39fdf3a116f5dcabfcf66696276032224d3eb4a7
+          path: .companions/server
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
+        with:
+          node-version: '22'
+      - name: Build companion packages from source
+        if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
+        run: |
+          npm --prefix .companions/gramlot/js ci --ignore-scripts
+          npm --prefix .companions/gramlot/tools/gramlot-builder install --ignore-scripts --package-lock=false
+          npm --prefix .companions/gramlot/js run build
+          python -m pip install '.[test]' ./.companions/gramlot './.companions/server[kajenn]'
+      - name: Install the release extra from the package index
+        if: github.base_ref == 'main' || github.ref == 'refs/heads/main'
+        run: python -m pip install '.[test,auth-ui]'
+      - name: Exercise the HTTP contract and the login dialog
+        run: |
+          python -m pip install playwright
+          python -m pip check
+          python -m playwright install --with-deps chromium --only-shell
+          python -m pytest --no-cov -q tests/auth_app/test_interactive_login.py
+          python -m pytest --no-cov -q tests/auth_app/test_auth_ui.py
+          python -m pytest --no-cov -q tests/auth_app/browser_login.py

@@ -118,6 +118,11 @@ dependency; design churn continues upstairs. The upper package uses ONLY the
 public API of the lower — if building the SPA requires touching a private of
 the minimal package, the contract is wrong and it shows immediately.
 
+The opt-in local SPA in `SpaApplicationBase` adds page instances and a
+user/connection/page registry to the minimal package. A mounted application
+has one owner process for its state. Worker assignment, transfer and
+rebalancing remain in the orchestration package.
+
 ### D11 — Form C: one protocol, two placements (the group manager)
 The commander speaks **one protocol** to "the manager of a group". Two
 implementations:
@@ -446,6 +451,8 @@ URL), NOT id rotation — the codebase does not accumulate ceremony against
 threats its cookie discipline already forecloses. Open point for 5b:
 `FileSessionStore` persists only at creation (post-creation mutations —
 cart, avatar — live in the process cache only); decide the write-back seam.
+
+> Note 2026-12-02: superseded — kajenn#170 (session fixation). A session has an `id` that never changes and a `token`, the cookie value. At the end of a request that changes the root identity or group, `SessionMiddleware` gives the session a new token (`SessionStore.renew_token`) and sends it with `Set-Cookie`. A token known before the login no longer leads to the session. The id, `data` and `meta` still survive the login. `/_auth/login` no longer answers `session_id`, and `/_auth/logout` deletes only the session of the request (src/kajenn/middleware/session.py, src/kajenn/session/store.py, src/kajenn/auth_app/auth_app.py).
 
 > Note 2026-10-14: superseded — `promote_session` does not exist: the login route calls `session.attach_avatar` directly (src/kajenn/server_app/server_app.py:379). `FileSessionStore` does not exist: the store is `MemorySessionStore` (src/kajenn/session/store.py:88), with a pickle snapshot on `save_session` (src/kajenn/session/mixin.py:64-76).
 

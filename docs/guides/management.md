@@ -92,7 +92,7 @@ curl -c cookies.txt -H 'Content-Type: application/json'   -d '{"identity":"alice
 curl -b cookies.txt http://127.0.0.1:8000/private
 ```
 
-Login returns `session_id`, `identity`, `group` (`members`, the primary group),
+Login returns `identity`, `group` (`members`, the primary group),
 `tags` (`["members_reader"]`, from the group) and `groups`. The private route
 returns `{"identity":"alice"}`. Without a cookie or credential, the private
 route returns 401.
@@ -101,10 +101,10 @@ A tag that has no record is refused: a user, a group or a token naming one is
 not written, and the answer is `{"error": "Unknown tags: ..."}`. Create the tag
 first with `/_auth/tags/create_tag?code=...`.
 
-Save the returned session_id. Logout requires that value explicitly:
+Logout deletes the session of the cookie you send:
 
 ```bash
-curl -X POST 'http://127.0.0.1:8000/_auth/logout?session_id=PASTE_SESSION_ID'
+curl -X POST -b cookies.txt http://127.0.0.1:8000/_auth/logout
 curl -b cookies.txt http://127.0.0.1:8000/private
 ```
 
