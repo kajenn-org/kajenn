@@ -42,6 +42,7 @@ class FakePlatform:
         self.rows: dict[str, WorkspaceStatus] = {}
         self.operations: dict[str, Operation] = {}
         self.keys: dict[tuple[str, str], tuple] = {}
+        self.environments: dict[str, str] = {}
         self.data = {workspace: "kept" for workspace in workspaces}
         self.runtimes_started = 0
         self.reachable = True
@@ -171,3 +172,24 @@ class FakeProvider(WorkspaceProvider):
                     profile=profile or row.profile, operation_id=accepted.operation_id)
             platform.keys[workspace_id, key] = (asked, accepted.operation_id)
             return accepted
+
+
+class PreparingProvider(FakeProvider):
+    """A provider that asks for ``create_workspace`` before the first ``ensure``."""
+
+    def capabilities(self):
+        offered = super().capabilities()
+        return replace(offered, operations=(*offered.operations, "create_workspace"))
+
+    def create_workspace(self, workspace_id, profile, idempotency_key):
+        row = self.describe(workspace_id)
+        with self.platform.lock:
+            known = self.platform.environments.setdefault(workspace_id, idempotency_key)
+        if known != idempotency_key:
+            raise ProviderRejected("idempotency_conflict")
+        return row
+
+    def ensure(self, workspace_id, profile, generation, idempotency_key):
+        if workspace_id not in self.platform.environments:
+            raise ProviderRejected("workspace_not_found")
+        return super().ensure(workspace_id, profile, generation, idempotency_key)

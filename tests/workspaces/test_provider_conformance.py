@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The shared provider suite, run on the fake provider."""
+"""The shared provider suite, run on the two fake providers."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import unittest
 
 from kajenn.workspaces.conformance import ProviderConformance
 
-from .fake_provider import FakePlatform, FakeProvider
+from .fake_provider import FakePlatform, FakeProvider, PreparingProvider
 
 
 class TestFakeProvider(ProviderConformance, unittest.TestCase):
@@ -35,3 +35,8 @@ class TestFakeProvider(ProviderConformance, unittest.TestCase):
 
     def converge(self):
         self.platform.converge()
+
+
+class TestPreparingProvider(TestFakeProvider):
+    def open_provider(self):
+        return PreparingProvider(self.platform)

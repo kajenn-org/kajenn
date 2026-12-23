@@ -22,7 +22,7 @@ import pytest
 
 from kajenn.workspaces import Capabilities, ProviderRejected, WorkspaceService
 
-from .fake_provider import FakePlatform, FakeProvider
+from .fake_provider import FakePlatform, FakeProvider, PreparingProvider
 
 A, B = "gx-a", "gx-b"
 
@@ -153,6 +153,22 @@ class TestRelease:
     def test_an_optional_operation_not_offered(self, platform):
         assert refusal(service(platform).create_workspace,
                        A, "small", key("1")) == "unsupported_operation"
+
+
+class TestCreateWorkspace:
+    def test_the_environment_comes_before_the_runtime(self, platform):
+        api = WorkspaceService(PreparingProvider(platform), A, ("small",))
+        assert refusal(api.ensure, A, "small", 1, key("1")) == "workspace_not_found"
+        row = api.create_workspace(A, "small", key("create"))
+        assert (row.observed_state, row.generation) == ("absent", 0)
+        assert api.ensure(A, "small", 1, key("1")).status == "pending"
+
+    def test_it_follows_the_scope_and_the_grants(self, platform):
+        api = WorkspaceService(PreparingProvider(platform), A, ("small",))
+        assert refusal(api.create_workspace, B, "small", key("1")) == "forbidden"
+        assert refusal(api.create_workspace, A, "large", key("1")) == "forbidden"
+        assert refusal(api.create_workspace, A, "small", "bad\n") == "invalid_idempotency_key"
+        assert platform.environments == {}
 
 
 class Answering(FakeProvider):
