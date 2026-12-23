@@ -24,6 +24,7 @@ cli
 lifecycle
 middleware
 hidden-paths
+workspaces
 configuration
 ```
 
@@ -60,6 +61,7 @@ configuration
 
 - [Middleware](middleware.md): shared request behaviour and custom stages.
 - [Hidden paths and well-known URLs](hidden-paths.md): dotted path segments, the `well_known` class dict, the `_server` documents and the mobile mixin.
+- [Workspaces](workspaces.md): one runtime per workspace, its provider and its approved applications.
 - [Configuration reference](configuration.md): defaults, resolvers and grammar composition.
 - [Architecture](../architecture/overview.md): how the components fit together.
 

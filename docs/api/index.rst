@@ -19,3 +19,4 @@ base server application by subsystem; private implementation helpers are not an 
    plugins
    websocket
    server-app
+   workspaces
