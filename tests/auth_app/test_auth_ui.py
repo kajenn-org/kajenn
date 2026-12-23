@@ -70,8 +70,15 @@ class Page(BasePage):
 '''
 
 
+PROVIDER = {"issuer": "https://accounts.example.com", "client_id": "client-123"}
+
+#: The elements of the login page that only the password login uses.
+PASSWORD_ELEMENTS = ("login-identity", "login-password", "login-group", "login-submit",
+                     "login-forgot")
+
+
 def build_server(tmp_path: Path, *, seeded: bool = True, key: str | None = None,
-                 **auth_options: Any) -> AsgiServer:
+                 external_url: str | None = None, **auth_options: Any) -> AsgiServer:
     """``_auth`` with its Gramlot pages and the protected page at ``/stock``.
 
     ``tmp_path`` keeps the files: a second server on it reads the same records.
@@ -93,7 +100,7 @@ def build_server(tmp_path: Path, *, seeded: bool = True, key: str | None = None,
             apps.application(code="stock", mount="stock", app_class=GramlotApplication,
                              pages=str(pages)).request(body="raw")
 
-    server = AsgiServer(config=Site)
+    server = AsgiServer(config=Site, external_url=external_url)
     if seeded:
         store = server.applications["_auth"].store
         store.save_group({"code": "admins", "tags": ["AUTH_ADMIN"]})
@@ -243,6 +250,30 @@ class TestLoginPage:
             for text in ("login-icon", "/static/brand.svg", "login-forgot", "/help/password",
                          "login-register", "/join"):
                 assert text in source
+
+    async def test_password_off_leaves_only_the_providers(self, tmp_path: Path) -> None:
+        built = build_server(tmp_path, login={"password": False}, oidc={"google": PROVIDER},
+                             external_url="https://shop.example.com",
+                             forgot_password_url="/help/password", register_url="/join")
+        await start_server(built)
+        async with client_of(built) as client:
+            login = await Page.open(client, "/_auth/ui", "/login")
+            source = (await login.envelope("main", content_type="source")).text
+            for element_id in PASSWORD_ELEMENTS:
+                assert element_id not in source
+            for text in ("login-provider-oidc:google", "login-register", "login-cancel"):
+                assert text in source
+
+    async def test_password_off_keeps_the_form_for_the_temporary_administrator(
+        self, tmp_path: Path
+    ) -> None:
+        built = build_server(tmp_path, seeded=False, login={"password": False})
+        await start_server(built)
+        async with client_of(built) as client:
+            login = await Page.open(client, "/_auth/ui", "/login")
+            source = (await login.envelope("main", content_type="source")).text
+            for element_id in ("login-identity", "login-password", "login-submit"):
+                assert element_id in source
 
     async def test_the_login_page_is_public(self, server: AsgiServer) -> None:
         async with client_of(server) as client:

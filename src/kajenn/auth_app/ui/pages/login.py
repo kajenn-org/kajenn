@@ -19,6 +19,11 @@ more than one group, for the active group. Its endpoints call the login routes
 of the ``_auth`` application with the Kajenn request of the call, so the
 session of the browser is the one that signs in, and the cookie token is
 renewed by the session middleware. ``login.js`` holds the browser logic.
+
+The page shows the login methods that ``login_methods`` answers. When the
+password login is off, the page has no username, no password, no Sign in
+command and no "Forgot password?" link. They stay while ``_temporary_admin``
+exists, because that user signs in only with the password.
 """
 
 from genro_bag import Bag
@@ -39,6 +44,8 @@ class Page(BasePage):
         return self.application.current_request
 
     def main(self, root):
+        methods = self.auth.login_methods()["methods"]
+        password_form = any(method["kind"] == "form" for method in methods)
         pane = root.main(datapath="login", class_="kajenn-auth-login")
         pane.dataSetter(".groupValues", "")
         pane.dataController(func="start", _onStart=True)
@@ -52,28 +59,29 @@ class Page(BasePage):
         facts.div("^.session.group", lbl="Active group", id="login-session-group")
         signed.button("Sign out", id="login-sign-out").dataController(func="signOut")
         form = card.div(hidden="^.signedIn", id="login-form")
-        fields = form.formlet(columns=1)
-        fields.textbox(value="^.identity", lbl="Username", id="login-identity",
-                       autocomplete="username", hidden="^.choosing", disabled="^.busy")
-        fields.passwordbox(value="^.password", lbl="Password", id="login-password",
-                           autocomplete="current-password", hidden="^.choosing", disabled="^.busy")
-        fields.filteringSelect(value="^.group", values="^.groupValues", lbl="Active group",
-                               id="login-group", hidden="^.choosing:=!{}", disabled="^.busy")
+        if password_form:
+            fields = form.formlet(columns=1)
+            fields.textbox(value="^.identity", lbl="Username", id="login-identity",
+                           autocomplete="username", hidden="^.choosing", disabled="^.busy")
+            fields.passwordbox(value="^.password", lbl="Password", id="login-password",
+                               autocomplete="current-password", hidden="^.choosing", disabled="^.busy")
+            fields.filteringSelect(value="^.group", values="^.groupValues", lbl="Active group",
+                                   id="login-group", hidden="^.choosing:=!{}", disabled="^.busy")
         form.p("^.error", role="alert", id="login-error", class_="kajenn-auth-error")
         actions = form.div(class_="kajenn-auth-actions", role="group", aria_label="Sign-in actions")
         actions.button("Cancel", id="login-cancel",
                        disabled="^.committing").dataController(func="cancel")
-        actions.button("Sign in", id="login-submit", disabled="^.busy").dataController(
-            func="signIn", identity="=.identity", password="=.password", group="=.group")
-        providers = [method for method in self.auth.auth_method_registry.descriptor_list
-                     if method["kind"] != "form"]
+        if password_form:
+            actions.button("Sign in", id="login-submit", disabled="^.busy").dataController(
+                func="signIn", identity="=.identity", password="=.password", group="=.group")
+        providers = [method for method in methods if method["kind"] != "form"]
         if providers:
             others = form.div(class_="kajenn-auth-providers", hidden="^.choosing", id="login-providers")
             for method in providers:
                 others.button(method["label"], id=f"login-provider-{method['id']}").dataController(
                     func="openProvider", url=method["url"])
         links = [(label, url, link_id) for label, url, link_id in (
-            ("Forgot password?", self.auth.forgot_password_url, "login-forgot"),
+            ("Forgot password?", password_form and self.auth.forgot_password_url, "login-forgot"),
             ("Register", self.auth.register_url, "login-register")) if url]
         if links:
             bottom = form.div(class_="kajenn-auth-links", hidden="^.choosing", id="login-links")

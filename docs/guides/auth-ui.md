@@ -91,6 +91,22 @@ page opens (see [The login dialog of a protected Gramlot page](#the-login-dialog
 The lockout policy of `login(max_attempts, backoff)` applies to every
 password check.
 
+### Turn the password login off
+
+To accept only the OIDC providers, turn the password login off:
+
+```python
+auth_app.login(password=False)
+```
+
+The login page then shows only the provider buttons, **Cancel** and the
+"Register" link. The username, the password, **Sign in** and the "Forgot
+password?" link are absent. They stay while `_temporary_admin` exists,
+because that user signs in only with a password.
+
+Before you turn the password login off, make sure that an administrator can
+sign in with a provider. `gak_` tokens keep working.
+
 ## Sign in with Google
 
 Google is an OIDC provider. `_auth` speaks OIDC to it directly: no Keycloak
@@ -133,10 +149,10 @@ the **Users** tab before the user can sign in. The complete rules are in
 ```{admonition} In revisione
 :class: warning
 
-Google adds `scope`, `authuser`, `prompt` and `hd` to the callback URL. The
-callback accepts these parameters only after the fix that ignores the
-parameters it does not use. Until that fix is released, a Google login
-answers 400.
+The Google login needs a Kajenn release later than 0.10.3. Up to 0.10.3 the
+callback answers 400, because it refuses the parameters that Google adds to
+the URL. The login is checked against a fake provider, not yet with a real
+Google account.
 ```
 
 ## The administration page
