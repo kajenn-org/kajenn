@@ -26,14 +26,14 @@ jobs:
         if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
         with:
           repository: gramlot-org/gramlot
-          ref: f090598c8e90c9ce69bac113a3b536e9a951e642
+          ref: f1d2e9c8266b555149bb7908b1bbfb98c9c96299
           path: .companions/gramlot
           persist-credentials: false
       - uses: actions/checkout@v4
         if: github.base_ref != 'main' && github.ref != 'refs/heads/main'
         with:
           repository: gramlot-org/gramlot-py-server
-          ref: 39fdf3a116f5dcabfcf66696276032224d3eb4a7
+          ref: 3e0a56740bc780dc0156b6e0e3b4955bdf29c010
           path: .companions/server
           persist-credentials: false
       - uses: actions/setup-node@v4

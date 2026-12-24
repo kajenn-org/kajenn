@@ -35,7 +35,8 @@ from genro_storage import StorageManager
 
 pytest.importorskip("gramlot_py_server")
 
-from genro_tytx import from_tytx, to_tytx  # noqa: E402
+from genro_tytx import to_tytx  # noqa: E402
+from gramlot.documents import read_answer  # noqa: E402
 from gramlot_py_server.kajenn import Application as GramlotApplication  # noqa: E402
 
 from tests.auth_app.test_auth_application import user  # noqa: E402
@@ -125,6 +126,15 @@ def client_of(server: AsgiServer) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url=HOST)
 
 
+def read_reply(text: str) -> dict[str, Any]:
+    """The envelope of an RPC answer; a Bag result, sent as a block after it, is its ``value``."""
+    envelope, blocks = read_answer(text)
+    if blocks:
+        envelope["value"] = blocks[0]
+    reply: dict[str, Any] = envelope
+    return reply
+
+
 class Page:
     """One open Gramlot page of a browser."""
 
@@ -149,20 +159,19 @@ class Page:
 
     async def call(self, name: str, **params: Any) -> Any:
         """The value of a data call; fails on an error outcome."""
-        reply = from_tytx((await self.envelope(name, params)).text)
+        reply = read_reply((await self.envelope(name, params)).text)
         assert "error" not in reply, reply["error"]
         return reply["value"]
 
     async def outcome(self, name: str, content_type: str = "data", **params: Any) -> str:
         """The error code of a call; fails on a value."""
-        reply = from_tytx((await self.envelope(name, params, content_type)).text)
+        reply = read_reply((await self.envelope(name, params, content_type)).text)
         assert "error" in reply, reply
         code: str = reply["error"]["code"]
         return code
 
     async def main(self) -> Any:
-        reply = from_tytx((await self.envelope("main", content_type="source")).text)
-        return reply
+        return read_reply((await self.envelope("main", content_type="source")).text)
 
 
 async def sign_in(client: httpx.AsyncClient, identity: str, password: str, group: str = "") -> Any:
@@ -194,7 +203,7 @@ class TestProtectedPage:
             page = await Page.open(client, "/stock")
             reply = await page.envelope("who")
             assert reply.headers["content-type"].startswith("application/json")
-            assert from_tytx(reply.text)["error"]["code"] == "not_authenticated"
+            assert read_reply(reply.text)["error"]["code"] == "not_authenticated"
             assert "<html" not in reply.text.lower()
 
     async def test_group_tags_only_of_the_active_group(self, server: AsgiServer) -> None:
