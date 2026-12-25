@@ -30,14 +30,14 @@ When the real class defines `serve_websocket`, the mount sets its own
 `serve_websocket` to `_forward_websocket` (remote_application.py:168-169). That
 method opens one kbus stream to the member named after the application code and
 carries every ASGI websocket event across it, in both directions
-(remote_application.py:317-363). In the spawned process `serve_kbus_call` sends a
-stream whose `meta["format"]` is `websocket` to `_serve_websocket_stream`
-(kbus_mixin.py:324-325), which runs the demuxed application's `serve_websocket`
+(remote_application.py:317-363). In the spawned process `RemoteParent.serve` sends a
+stream whose `meta["format"]` is `websocket` to `_serve_websocket_stream`,
+which runs the application's `serve_websocket`
 on that stream and hands it `websocket.disconnect` with code 1006 when the
-stream ends or fails (kbus_mixin.py:565-594). kbus is the kajenn-kbus library
+stream ends or fails. kbus is the kajenn-kbus library
 (`import kbus`, pyproject.toml:41). Tests: `tests/core/test_external_application_websocket.py`.
 
-Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`on_websocket`](../../../src/kajenn/server.py#BaseServer.on_websocket), [`RemoteApplication`](../../../src/kajenn/remote_application.py#RemoteApplication), [`_forward_websocket`](../../../src/kajenn/remote_application.py#RemoteApplication._forward_websocket), [`_serve_websocket_stream`](../../../src/kajenn/kbus_service.py#KBusServiceMixin._serve_websocket_stream).
+Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`on_websocket`](../../../src/kajenn/server.py#BaseServer.on_websocket), [`RemoteApplication`](../../../src/kajenn/remote_application.py#RemoteApplication), [`_forward_websocket`](../../../src/kajenn/remote_application.py#RemoteApplication._forward_websocket), [`_serve_websocket_stream`](../../../src/kajenn/remote/parent.py#RemoteParent._serve_websocket_stream).
 
 ## Page channel binding and the openchannel seam
 

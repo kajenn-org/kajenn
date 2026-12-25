@@ -23,8 +23,9 @@ does not execute ``config.py`` and does not import the other applications.
 The payload holds:
 
 - the sections ``site``, ``databases``, ``plugins``, ``openapi`` and ``storage``;
-- the attributes of ``server``, without ``host`` and ``port``. Its children
-  (``session``, ``websocket``, ``kbus``, ``tasks``) stay in the server;
+- the attributes of ``server``, without ``host`` and ``port``, and its
+  ``tasks``. The other children (``session``, ``websocket``, ``kbus``) stay in
+  the server;
 - ``applications.<code>`` alone, without ``applications.default``;
 - the ``cache_ttl`` of ``_auth``, apart from the tree.
 
@@ -52,11 +53,12 @@ from pathlib import Path
 from typing import Any
 
 from genro_bag import BagResolver
+from genro_bag.resolvers import EnvResolver
 
 from .builder import AsgiConfigBuilder
 from .handler import ConfigError, ConfigurationHandler
 
-__all__ = ["ReceivedConfiguration", "dump_configuration", "load_configuration"]
+__all__ = ["ReceivedConfiguration", "dump_configuration", "load_configuration", "variable_names"]
 
 #: The sections sent complete.
 SECTIONS = ("site", "storage", "databases", "plugins", "openapi")
@@ -102,7 +104,9 @@ def dump_configuration(config: ConfigurationHandler, code: str) -> bytes:
     server = config.node("server")
     if server is not None:
         attributes = {name: value for name, value in server.attr.items() if name not in SERVER_ONLY}
-        sections.append(_element("server", "server", attributes))
+        tasks = config.node("server.tasks")
+        sections.append(_element("server", "server", attributes, [
+            _describe(node, "server.tasks") for node in (tasks,) if node is not None]))
     sections.append(_element("applications", "applications", {}, [
         _describe(application, f"applications.{code}")]))
     auth = config.node("applications._auth")
@@ -118,6 +122,26 @@ def load_configuration(payload: bytes) -> ReceivedConfiguration:
     received = json.loads(payload)
     return ReceivedConfiguration(
         received["sections"], _decode(received["credential_cache_ttl"]))
+
+
+def variable_names(payload: bytes) -> set[str]:
+    """The environment variables that the ``EnvResolver`` of ``payload`` read."""
+    names: set[str] = set()
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            for item in value.values():
+                visit(item)
+        elif isinstance(value, list):
+            if len(value) == 2 and value[0] == "resolver":
+                resolver = _decode(value)
+                if isinstance(resolver, EnvResolver):
+                    names.add(resolver.var_name)
+            for item in value:
+                visit(item)
+
+    visit(json.loads(payload))
+    return names
 
 
 class ReceivedConfiguration(ConfigurationHandler):

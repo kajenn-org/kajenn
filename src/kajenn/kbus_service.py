@@ -12,13 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The KajennBus calls of an application, and the requests that arrive on a stream.
+"""The KajennBus calls of an application.
 
 ``KBusServiceMixin`` is the bus side that every parent of an application has,
-in the server and in the process of one application: ``kbus_call`` and
-``kbus_post`` for what goes out, ``serve_kbus_message`` and the two stream
-methods for what arrives. ``KBusMixin`` adds the dispatcher and the processes
-of the external applications, which only the server has.
+in the server and in the process of a remote application: ``kbus_call`` and
+``kbus_post`` for what goes out, ``serve_kbus_message`` for a message served
+here. ``KBusMixin`` adds the dispatcher and the processes of the external
+applications, which only the server has. ``RemoteParent`` adds the requests
+that the server sends to its application.
 
 The class that extends it says which application serves a scope
 (``_serving_application``) and which paths are not served here
@@ -33,21 +34,23 @@ from typing import TYPE_CHECKING, Any
 import kbus
 from genro_tytx import from_tytx, to_tytx
 
-from ._http_metrics import ROUTE_SCOPE_KEY
 from .asgi_endpoint import BufferedAsgiEndpoint
 from .exceptions import HTTPException, KBusCallError, failure_text
-from .http_record import HttpRecord
-from .middleware.errors import ErrorMiddleware
 from .remote_application import (
-    avatar_auth, avatar_from_auth, failure_message, websocket_event, websocket_message,
+    avatar_auth, avatar_from_auth,
 )
 from .session.avatar import Avatar
 
 if TYPE_CHECKING:
     from .request_registry import RequestRegistry
-    from .types import ASGIApp, Message, Receive, Scope, Send
+    from .types import ASGIApp, Scope
 
-__all__ = ["MANAGEMENT_TAGS", "SERVER_MEMBER", "KBusServiceMixin"]
+__all__ = ["MANAGEMENT_TAGS", "PROTOCOL", "SERVER_MEMBER", "KBusServiceMixin"]
+
+#: The number of the exchange between the server and the process of a remote
+#: application: what each side sends and expects. A change that the other side
+#: does not understand takes the next number; the server refuses any other one.
+PROTOCOL = 1
 
 #: The name of the server's own member on its dispatcher.
 SERVER_MEMBER = "server"
@@ -203,180 +206,3 @@ class KBusServiceMixin:
             finally:
                 self.requests.unregister(item)
         return kbus.Message({"status": status, "format": "json"}, body)
-
-    async def _serve_http_stream(self, message: kbus.Message, stream: kbus.Stream) -> None:
-        """Serve a stream opened with an ``HttpRecord`` and answer on it.
-
-        ``meta["auth"]`` becomes the avatar, ``meta["channel"]`` the scope's
-        ``"kajenn.channel"``, ``meta["kbus"]`` its ``"kajenn.kbus"`` and each key
-        of ``meta["genro"]`` its ``"genro.<key>"``. The answer is one message ``{"status",
-        "headers", "route_name"}``, one message ``{"more_body"}`` per body chunk with the
-        chunk as payload, then the close of this
-        direction; a ``WSK`` answer is buffered and adapted first, a raised
-        exception answered as the server's ``ErrorMiddleware`` answers it.
-        ``route_name`` is what the application wrote under ``"kajenn.route"`` in
-        its scope (``""`` when nothing); a failure message carries it too, the
-        first message of the answer in either case.
-        """
-        scope, body = HttpRecord().decode_request(message.payload)
-        auth = message.meta.get("auth")
-        scope["auth"] = avatar_from_auth(auth)
-        scope["session"] = None
-        if message.meta.get("from") == SERVER_MEMBER and "spa_visit" in message.meta:
-            scope["kajenn.spa_visit"] = message.meta["spa_visit"]
-        if message.meta.get("kbus"):
-            scope["kajenn.kbus"] = True
-        if "channel" in message.meta:
-            scope["kajenn.channel"] = message.meta["channel"]
-        for key, value in message.meta.get("genro", {}).items():
-            scope[f"genro.{key}"] = value
-        item = self.requests.register(scope)
-        try:
-            if scope["method"] == "WSK":
-                sub_scope = scope
-                try:
-                    app, sub_scope = self._serving_application(scope)
-                    result = await BufferedAsgiEndpoint(app).serve(sub_scope, body)
-                except Exception as failure:
-                    self._log_failure(scope, failure)
-                    head = failure_message(failure)
-                    head.meta["route_name"] = sub_scope.get(ROUTE_SCOPE_KEY, "")
-                    await stream.send(head)
-                    await stream.close()
-                    async for _ in stream:
-                        pass
-                    return
-                await stream.send(kbus.Message(
-                    {"status": result["status"], "headers": result["headers"],
-                     "route_name": sub_scope.get(ROUTE_SCOPE_KEY, "")}))
-                await stream.send(kbus.Message({"more_body": False}, result["body"]))
-                await stream.close()
-                async for _ in stream:
-                    pass
-                return
-            await self._stream_answer(scope, body, stream)
-        finally:
-            try:
-                await item.run_cleanups()
-            finally:
-                self.requests.unregister(item)
-
-    def _log_failure(self, scope: Scope, failure: Exception) -> None:
-        """Log ``failure`` as the server's ``ErrorMiddleware`` logs an unhandled error.
-
-        An ``HTTPException`` is an answer, not an error: it is not logged.
-        """
-        if not isinstance(failure, HTTPException):
-            ErrorMiddleware(None, self).logger.exception(
-                "unhandled error serving %s", scope["path"])
-
-    async def _serve_websocket_stream(
-        self, message: kbus.Message, stream: kbus.Stream
-    ) -> None:
-        """Run the ``serve_websocket`` of the demuxed application on ``stream``.
-
-        ``receive`` returns the events the mount forwards, and
-        ``websocket.disconnect`` with code 1006 once the stream ends or fails;
-        ``send`` forwards each event to the mount. When the application
-        returns, this direction closes and the stream is drained until the
-        mount closes its own.
-        """
-        scope = HttpRecord().decode_websocket(message.payload)
-        if message.meta.get("from") == SERVER_MEMBER and "spa_visit" in message.meta:
-            scope["kajenn.spa_visit"] = message.meta["spa_visit"]
-            scope["auth"] = avatar_from_auth(message.meta.get("auth"))
-        app, target = self._serving_application(scope)
-
-        async def receive() -> Message:
-            try:
-                return websocket_event(await anext(stream))
-            except (StopAsyncIteration, kbus.Error):
-                return {"type": "websocket.disconnect", "code": 1006}
-
-        async def send(event: Message) -> None:
-            await stream.send(websocket_message(event))
-
-        await app.serve_websocket(target, receive, send)
-        try:
-            await stream.close()
-            async for _ in stream:
-                pass
-        except kbus.Error:
-            return
-
-    async def _stream_answer(self, scope: Scope, body: bytes, stream: kbus.Stream) -> None:
-        """Run the demuxed application with ``send`` bound to ``stream``.
-
-        The other direction of the stream carries no data: its abort, or the
-        loss of the link, makes ``receive`` return ``http.disconnect`` and
-        cancels the application. An exception raised before the answer started
-        travels as one ``failure_message`` and closes this direction; an answer
-        that fails after its start, or that returns unfinished, aborts the
-        stream. The first message carries under ``route_name`` what the application
-        wrote under ``"kajenn.route"`` in its scope, ``""`` when nothing.
-        """
-        requested = False
-        started = False
-        closed = False
-        served: Scope = scope
-        left = asyncio.Event()
-
-        async def receive() -> Message:
-            nonlocal requested
-            if not requested:
-                requested = True
-                return {"type": "http.request", "body": body, "more_body": False}
-            await left.wait()
-            return {"type": "http.disconnect"}
-
-        async def send(event: Message) -> None:
-            nonlocal closed, started
-            if event["type"] == "http.response.start":
-                started = True
-                await stream.send(kbus.Message({
-                    "status": event["status"],
-                    "headers": [[name.decode("latin-1"), value.decode("latin-1")]
-                                for name, value in event.get("headers", [])],
-                    "route_name": served.get(ROUTE_SCOPE_KEY, "")}))
-            elif event["type"] == "http.response.body":
-                more_body = event.get("more_body", False)
-                await stream.send(kbus.Message({"more_body": more_body}, event.get("body", b"")))
-                if not more_body:
-                    await stream.close()
-                    closed = True
-
-        async def routed(scope: Scope, receive: Receive, send: Send) -> None:
-            nonlocal closed, served
-            try:
-                app, served = self._serving_application(scope)
-                await app(served, receive, send)
-            except Exception as failure:
-                if started:
-                    raise
-                self._log_failure(scope, failure)
-                head = failure_message(failure)
-                head.meta["route_name"] = served.get(ROUTE_SCOPE_KEY, "")
-                await stream.send(head)
-                await stream.close()
-                closed = True
-
-        answering = asyncio.create_task(ErrorMiddleware(routed, self)(scope, receive, send))
-
-        async def watch() -> None:
-            try:
-                async for _ in stream:
-                    pass
-            except kbus.Error:
-                left.set()
-                answering.cancel()
-
-        watching = asyncio.create_task(watch())
-        await asyncio.wait({answering})
-        if answering.cancelled():
-            await watching
-            return
-        if answering.exception() is not None or not closed:
-            watching.cancel()
-            await stream.abort("the answer failed")
-            return
-        await watching

@@ -146,7 +146,7 @@ class Lifespan:
         ``server.event_metrics``.
 
         Every application then receives ``plugin_configuration`` through
-        ``applications_broadcast``, before any ``on_startup``: no request is
+        ``hosted_broadcast``, before any ``on_startup``: no request is
         answered on a route before the installation's plugin options are on
         it. A hook that raises is logged and the next application is called.
 
@@ -173,7 +173,7 @@ class Lifespan:
             self._logger.exception("Fatal boot error: the server stays up for management only")
             self.server.event_metrics.record_fatal_boot_error()
             self.server.close_public()
-        await self.server.applications_broadcast(
+        await self.server.hosted_broadcast(
             "plugin_configuration", on_error=self._plugin_configuration_failed)
         try:
             for app in self._apps():
@@ -216,7 +216,7 @@ class Lifespan:
             self._logger.exception("%s.on_startup raised: the application stays disabled",
                                    type(app).__name__)
             return
-        if self.server.applications.get(app.code) is app:
+        if self.server.hosted_applications.get(app.code) is app:
             await self.server.application_ready(app)
 
     @property
@@ -253,7 +253,7 @@ class Lifespan:
                 still_in_flight,
                 SHUTDOWN_DRAIN_TIMEOUT_SECONDS,
             )
-        await self.server.applications_broadcast(
+        await self.server.hosted_broadcast(
             "on_shutdown", reverse=True, on_error=self._shutdown_failed)
         await self._close_handlers(self.server.db_handlers.values())
 
@@ -267,7 +267,7 @@ class Lifespan:
 
     def _apps(self) -> list[BaseApplication]:
         """The server's applications, in registration order."""
-        return list(self.server.applications.values())
+        return list(self.server.hosted_applications.values())
 
     async def _run_hook(self, app: BaseApplication) -> None:
         """Call ``app.on_startup``; a raise is logged and kept, the sequence continues.
@@ -293,5 +293,5 @@ class Lifespan:
         ``FatalBootError`` is an ordinary error here: nothing may abort the
         shutdown sequence.
         """
-        self._logger.error("%s.on_shutdown raised", type(self.server.applications[code]).__name__,
+        self._logger.error("%s.on_shutdown raised", type(self.server.hosted_applications[code]).__name__,
                            exc_info=exception)

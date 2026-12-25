@@ -9,7 +9,8 @@ Authentication passages updated against `dfc3941`.
 ## Synchronous storage capability
 
 `StorageMixin` calls `set_sync` before the rest of the construction chain runs,
-then builds the `StorageManager` it owns (storage_mixin.py:88-93). Node
+then builds the `StorageManager` it owns with `build_storage`. The process of a
+remote application calls the same function at the first read of `storage`. Node
 operations are synchronous in that inherited context.
 
 `storage=` accepts a list of genro-storage mount configurations, handed to
@@ -27,7 +28,7 @@ still say such a manager is adopted.
 A composition without `StorageMixin` has no storage attribute
 (`test_base_server_has_no_storage_attribute`).
 
-Claim anchors: [`StorageMixin`](../../../src/kajenn/storage_mixin.py#StorageMixin), [`_build_storage`](../../../src/kajenn/storage_mixin.py#StorageMixin._build_storage), [`_default_mounts`](../../../src/kajenn/storage_mixin.py#StorageMixin._default_mounts), [`DEFAULT_SITE_MOUNT`](../../../src/kajenn/storage_mixin.py#DEFAULT_SITE_MOUNT), [`DEFAULT_HOME_MOUNT`](../../../src/kajenn/storage_mixin.py#DEFAULT_HOME_MOUNT).
+Claim anchors: [`StorageMixin`](../../../src/kajenn/storage_mixin.py#StorageMixin), [`build_storage`](../../../src/kajenn/storage_mixin.py#build_storage), [`DEFAULT_SITE_MOUNT`](../../../src/kajenn/storage_mixin.py#DEFAULT_SITE_MOUNT), [`DEFAULT_HOME_MOUNT`](../../../src/kajenn/storage_mixin.py#DEFAULT_HOME_MOUNT).
 
 ## The default layout in a recipe
 

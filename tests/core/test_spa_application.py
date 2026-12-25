@@ -12,6 +12,7 @@ from kajenn import Page, SpaApplicationBase
 from kajenn.wsx import WsxEnvelope
 from tests.conftest import start_server
 from tests.storage_support import add_user, issue_token
+from tests.external_site import write_site
 from .test_external_application import running
 from .test_external_application_websocket import Socket
 
@@ -100,8 +101,8 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 @pytest.mark.parametrize("spawned", [False, True], ids=["local", "subprocess"])
 async def test_two_tabs_login_and_socket(tmp_path, spawned):
     config = tmp_path / "config.py"
-    config.write_text(
-        RECIPE.replace("PLACEMENT", 'spawner="subprocess"' if spawned else 'mount="billing"')
+    write_site(
+        config, RECIPE.replace("PLACEMENT", 'spawner="subprocess"' if spawned else 'mount="billing"')
     )
     async with running(str(config)) as server:
         transport = httpx.ASGITransport(app=server)

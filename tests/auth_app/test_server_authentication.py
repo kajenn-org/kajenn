@@ -41,6 +41,8 @@ from kajenn import AsgiConfigBuilder, AsgiServer, AuthApplicationBase, Avatar, B
 from kajenn import RoutedApplication
 from kajenn.asgi_endpoint import BufferedAsgiEndpoint
 from kajenn.wsx import WsxEnvelope
+from kajenn.config.transport import dump_configuration, load_configuration
+from kajenn.remote import RemoteParent
 from tests.conftest import start_server
 from tests.storage_support import add_user, auth_application, issue_token
 
@@ -269,13 +271,12 @@ class TestTheSameAvatarOnEveryFace:
                 apps.application(code="_auth", app_class=AuthApplicationBase)
                 apps.application(code="tools", app_class=Tools, spawner="subprocess")
 
-        dedicated = AsgiServer(config=Recipe, role="application:tools")
-        assert "_auth" not in dedicated.applications
-        assert dedicated.credential_cache_ttl == 0
-        assert (
-            AsgiServer(config=RecipeWithoutTtl, role="application:tools").credential_cache_ttl
-            == 300
-        )
+        def dedicated(recipe: type) -> RemoteParent:
+            payload = dump_configuration(AsgiServer(config=recipe).config, "tools")
+            return RemoteParent(load_configuration(payload), "tools", None)
+
+        assert dedicated(Recipe).credential_cache_ttl == 0
+        assert dedicated(RecipeWithoutTtl).credential_cache_ttl == 300
 
 
 class TestAServerWithoutAuth:

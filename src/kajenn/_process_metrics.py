@@ -19,7 +19,7 @@ Private to ``kajenn``: the server reaches it through ``server.process_metrics``.
 ``ProcessMetrics`` is held by the server (``server.process_metrics``, dual
 relationship: ``self.server``) and owns ``prometheus_client`` metric objects
 created with ``registry=None``: they belong to the server instance, never to
-the module-level ``REGISTRY``. Every process has one server, so the same
+the module-level ``REGISTRY``. Every process has one parent of applications, so the same
 families describe the server process and the dedicated process of a
 ``spawner`` application. ``collect()`` writes them in two places:
 ``ServerApplication.prometheus_metrics`` in the server process, and

@@ -45,6 +45,7 @@ from kajenn.db import DbHandlerBase
 from kajenn.tasks import new_descriptor
 from tests.conftest import LifespanRunner, call, read_samples, running, start_server
 from tests.storage_support import auth_application, site_mounts
+from tests.external_site import write_site
 
 PROCESS_FAMILIES = {
     "kajenn_build_info",
@@ -286,7 +287,7 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 
 def write_config(tmp_path: Path, text: str) -> str:
     path = tmp_path / "config.py"
-    path.write_text(text)
+    write_site(path, text)
     return str(path)
 
 

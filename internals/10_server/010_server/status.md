@@ -23,16 +23,16 @@ target, not an implemented lifecycle.
 `AsgiServer` composes `KBusMixin`, `AuthMixin`, `SessionMixin`,
 `MiddlewareMixin`, `PluginMixin`, `StorageMixin` and `TaskMixin` over that base.
 It builds its own configuration handler. It appends a `ServerApplication` under
-`_server` when no application of code `_server` was declared. It appends none
-when the constructor receives `role`: the dedicated process of an application
-mounted with `spawner="subprocess"` hosts that application alone.
+`_server` when no application of code `_server` was declared.
+The dedicated process of an application mounted with `spawner="subprocess"` is
+not an `AsgiServer`: a `RemoteParent` hosts that application alone.
 Explicit constructor kwargs override configured values per kwarg.
 `AsgiServer` peels `site_name` and `site_home`; `site_home` becomes a
 `SiteHome`, read as `server.site_home`.
 
 Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`ApplicationParent`](../../../src/kajenn/application_parent.py#ApplicationParent), [`WorkPool`](../../../src/kajenn/pool.py#WorkPool), [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`RequestRegistry`](../../../src/kajenn/request_registry.py#RequestRegistry), [`register_application`](../../../src/kajenn/server.py#BaseServer.register_application), [`claim_well_known`](../../../src/kajenn/server.py#BaseServer.claim_well_known), [`AsgiServer`](../../../src/kajenn/asgi_server.py#AsgiServer), [`_server` appended](../../../src/kajenn/asgi_server.py#AsgiServer.__init__), [`SiteHome`](../../../src/kajenn/site_home.py#SiteHome).
 
-Behavior evidence: `tests/core/test_server_app_always_present.py::TestTheKwargsRoad::test_a_bare_server_has_the_management_application`, `test_an_application_in_its_dedicated_process_mounts_no_server_application`.
+Behavior evidence: `tests/core/test_server_app_always_present.py::TestTheKwargsRoad::test_a_bare_server_has_the_management_application`, `tests/core/test_remote_process.py::test_the_process_is_not_a_server`.
 
 ## Demux and HTTP lifecycle
 
@@ -61,7 +61,7 @@ loop, `serve_kbus_message`, `_serve_http_stream` and the task executor.
 
 Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`demux`](../../../src/kajenn/server.py#BaseServer.demux), [`demux_well_known`](../../../src/kajenn/server.py#BaseServer.demux_well_known), [`WELL_KNOWN_PATTERN`](../../../src/kajenn/well_known.py#WELL_KNOWN_PATTERN), [`HIDDEN_SEGMENT_PREFIX`](../../../src/kajenn/well_known.py#HIDDEN_SEGMENT_PREFIX), [`RequestRegistry`](../../../src/kajenn/request_registry.py#RequestRegistry), [`current`](../../../src/kajenn/request_registry.py#RequestRegistry.current), [`WorkPool`](../../../src/kajenn/pool.py#WorkPool).
 
-Registry writers: [`wsx.py`](../../../src/kajenn/wsx.py#WsxConnection._serve_message), [`serve_kbus_message`](../../../src/kajenn/kbus_service.py#KBusServiceMixin.serve_kbus_message), [`_serve_http_stream`](../../../src/kajenn/kbus_service.py#KBusServiceMixin._serve_http_stream), [`tasks/executor.py`](../../../src/kajenn/tasks/executor.py#LocalTaskExecutor.execute).
+Registry writers: [`wsx.py`](../../../src/kajenn/wsx.py#WsxConnection._serve_message), [`serve_kbus_message`](../../../src/kajenn/kbus_service.py#KBusServiceMixin.serve_kbus_message), [`_serve_http_stream`](../../../src/kajenn/remote/parent.py#RemoteParent._serve_http_stream), [`tasks/executor.py`](../../../src/kajenn/tasks/executor.py#LocalTaskExecutor.execute).
 
 Behavior evidence: `tests/core/test_well_known.py`, `tests/core/test_hidden_paths.py`, `tests/core/test_well_known_external.py`.
 
@@ -138,7 +138,7 @@ Behavior evidence: [`startup`](../../../src/kajenn/lifespan.py#Lifespan.startup)
 Modules: `kbus_mixin.py`, `spawner.py`, `remote_application.py`,
 `http_record.py`, `transport_limits.py`.
 
-- **`KBusMixin`** is the first mixin of `AsgiServer`. It peels `role`,
+- **`KBusMixin`** is the first mixin of `AsgiServer`. It peels
   `kbus_source` and `kbus`.
 - **External applications.** `external_applications` lists the mounted
   applications that carry a `spawner`. An application declared with `spawner`
@@ -159,12 +159,17 @@ Modules: `kbus_mixin.py`, `spawner.py`, `remote_application.py`,
   `request_timeout`.
 - **Relaunch.** A member lost while the server runs, and a process that ends
   unrequested, are handed back to the spawner for a relaunch with a new URL.
-- **`run_role`** is the life of an application's dedicated process. It opens no
-  HTTP listener. It pops `KAJENN_KBUS_PARENT`, runs the lifespan startup,
-  connects its member, calls `server.joined`, then waits for SIGTERM, SIGINT or
-  the loss of the connection, and runs the shutdown.
+- **`kajenn.remote`** is the life of an application's dedicated process. It
+  opens no HTTP listener and does not execute `config.py`. It pops
+  `KAJENN_KBUS_PARENT` and `KAJENN_KBUS_OPTIONS`, connects its member, and calls
+  `server.configuration`. It builds a `RemoteParent` with the one application,
+  runs the lifespan startup, and calls `server.joined`. Then it waits for
+  SIGTERM, SIGINT or the loss of the connection, and runs the shutdown.
+- **The environment** of that process is not inherited. It holds
+  `SYSTEM_VARIABLES`, `KAJENN_VARIABLES`, the variables of the `EnvResolver`s
+  it receives, and those of `environment_names`.
 - **`SubprocessSpawner`** runs each process as
-  `python -m kajenn serve <source> --role <role>`. The URL travels in
+  `python -P -m kajenn.remote --path <folder>...`. The URL travels in
   `KAJENN_KBUS_PARENT`, not on the command line. The relaunch backoff starts at
   `RELAUNCH_INTERVAL` (1 s), doubles up to `RELAUNCH_CEILING` (30 s), and
   starts over when the process stayed joined `RELAUNCH_RESET` (60 s). Attempts
@@ -180,9 +185,9 @@ Modules: `kbus_mixin.py`, `spawner.py`, `remote_application.py`,
   (default the frame ceiling). `DEFAULT_WARN_FRAME_SIZE` (1 MiB) has no
   consumer in `src/`.
 
-Claim anchors: [`KBusMixin`](../../../src/kajenn/kbus_mixin.py#KBusMixin), [`external_applications`](../../../src/kajenn/kbus_mixin.py#KBusMixin.external_applications), [`_serve_with_children`](../../../src/kajenn/kbus_mixin.py#KBusMixin._serve_with_children), [`_external_joined`](../../../src/kajenn/kbus_mixin.py#KBusMixin._external_joined), [`run_role`](../../../src/kajenn/kbus_mixin.py#KBusMixin.run_role), [`RemoteApplication`](../../../src/kajenn/remote_application.py#RemoteApplication), [`SubprocessSpawner`](../../../src/kajenn/spawner.py#SubprocessSpawner), [`stop`](../../../src/kajenn/spawner.py#SubprocessSpawner.stop), [`HttpRecord`](../../../src/kajenn/http_record.py#HttpRecord), [`frame_max_size`](../../../src/kajenn/transport_limits.py#frame_max_size), [`DEFAULT_WARN_FRAME_SIZE`](../../../src/kajenn/transport_limits.py#DEFAULT_WARN_FRAME_SIZE), [`RemoteApplication` built](../../../src/kajenn/asgi_server.py#AsgiServer._configured_kwargs).
+Claim anchors: [`KBusMixin`](../../../src/kajenn/kbus_mixin.py#KBusMixin), [`external_applications`](../../../src/kajenn/kbus_mixin.py#KBusMixin.external_applications), [`_serve_with_children`](../../../src/kajenn/kbus_mixin.py#KBusMixin._serve_with_children), [`_external_joined`](../../../src/kajenn/kbus_mixin.py#KBusMixin._external_joined), [`RemoteParent`](../../../src/kajenn/remote/parent.py#RemoteParent), [`_launch_options`](../../../src/kajenn/kbus_mixin.py#KBusMixin._launch_options), [`RemoteApplication`](../../../src/kajenn/remote_application.py#RemoteApplication), [`SubprocessSpawner`](../../../src/kajenn/spawner.py#SubprocessSpawner), [`stop`](../../../src/kajenn/spawner.py#SubprocessSpawner.stop), [`HttpRecord`](../../../src/kajenn/http_record.py#HttpRecord), [`frame_max_size`](../../../src/kajenn/transport_limits.py#frame_max_size), [`DEFAULT_WARN_FRAME_SIZE`](../../../src/kajenn/transport_limits.py#DEFAULT_WARN_FRAME_SIZE), [`RemoteApplication` built](../../../src/kajenn/asgi_server.py#AsgiServer._configured_kwargs).
 
-Behavior evidence: `tests/core/test_external_application.py::test_a_mount_whose_process_has_not_joined_answers_503`, `test_a_killed_process_is_relaunched`, `tests/core/test_well_known_external.py::test_a_join_presenting_a_held_path_is_refused`, `tests/core/test_http_record.py`.
+Behavior evidence: `tests/core/test_external_application.py::test_a_mount_whose_process_has_not_joined_answers_503`, `test_a_killed_process_is_relaunched`, `tests/core/test_well_known_external.py::test_a_join_presenting_a_held_path_is_refused`, `tests/core/test_http_record.py`, `tests/core/test_remote_process.py`.
 
 ## Remaining design distance
 
@@ -201,9 +206,9 @@ socket and August coverage figures describe earlier revisions, not this one.
   shipped composition, and it includes `AuthMixin`
   ([asgi_server.py](../../../src/kajenn/asgi_server.py#AsgiServer)).
 - **Server with a parent link.** design.md describes the public server with a
-  parent link armed. No constructor takes `parent=`. The code has `role=` and
-  `KBusMixin`, which link an application's dedicated process to its server
-  ([kbus_mixin.py](../../../src/kajenn/kbus_mixin.py#KBusMixin.__init__)).
+  parent link armed. No constructor takes `parent=`. An application's dedicated
+  process has a link to its server and is not a server itself
+  ([parent.py](../../../src/kajenn/remote/parent.py#RemoteParent)).
 - **Removable while running.** design.md describes an application that declares
   whether it can be removed while running. `BaseApplication` has no attribute
   for it ([application.py](../../../src/kajenn/application.py#BaseApplication)).

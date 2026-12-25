@@ -40,7 +40,7 @@ does, so both processes answer the same URLs.
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import kbus
@@ -65,7 +65,8 @@ __all__ = ["PROXY_OPTIONS", "RemoteApplication", "avatar_auth", "avatar_from_aut
 
 #: The kwargs of an application declaration that belong to its proxy mount:
 #: the spawned process builds the real application without them.
-PROXY_OPTIONS = frozenset({"spawner", "request_timeout", "max_calls", "mandatory"})
+PROXY_OPTIONS = frozenset({
+    "spawner", "request_timeout", "max_calls", "mandatory", "environment_names"})
 
 
 def avatar_auth(avatar: Avatar) -> dict[str, Any]:
@@ -166,7 +167,8 @@ class RemoteApplication(BaseApplication):
 
     def __init__(self, *, app_class: type[BaseApplication], spawner: str,
                  request_timeout: float = 30.0, max_calls: int = 16,
-                 mandatory: bool = False, **app_kwargs: Any) -> None:
+                 mandatory: bool = False, environment_names: Sequence[str] = (),
+                 **app_kwargs: Any) -> None:
         """Build the mount of an external application.
 
         Args:
@@ -176,6 +178,10 @@ class RemoteApplication(BaseApplication):
             max_calls: how many calls may be in flight at once.
             mandatory: whether the server can do none of its work without
                 this application; a policy of the server, kept on the mount.
+            environment_names: the variables of the environment of the server
+                that the process receives, for the libraries that read it. The
+                ones that an ``EnvResolver`` of its configuration reads are
+                given without a declaration.
             app_kwargs: the real application's kwargs; only ``code`` and
                 ``mount`` are read here, resolved against ``app_class`` the way
                 ``BaseApplication`` resolves them.
@@ -188,6 +194,7 @@ class RemoteApplication(BaseApplication):
         self.spawner = spawner
         self.request_timeout = request_timeout
         self.max_calls = max_calls
+        self.environment_names = environment_names
         self._slots = asyncio.Semaphore(max_calls)
         self._joined = asyncio.Event()
         self._declared_tags: list[dict[str, Any]] = []
@@ -269,11 +276,15 @@ class RemoteApplication(BaseApplication):
             The result of the method in the spawned process.
 
         Raises:
+            kbus.NoSuchMember: the process has not joined: its application may
+                not have started.
             TimeoutError: no answer within ``request_timeout``; counted in
                 ``server.event_metrics`` as a ``remote_call`` timeout.
             kbus.Error: the process is not reachable, or the method raised
                 there (``kbus.RemoteError``).
         """
+        if self.code not in self.server.kbus_pids:
+            raise kbus.NoSuchMember(f"application {self.code!r} has not joined")
         payload = to_tytx({"args": list(args), "kwargs": kwargs}, "json").encode()
         try:
             async with asyncio.timeout(self.request_timeout):
@@ -358,10 +369,8 @@ class RemoteApplication(BaseApplication):
                          if f"genro.{key}" in scope}
                 if genro:
                     meta["genro"] = genro
-                meta["path"] = self.forwarded_path(scope)
                 record = HttpRecord().encode_request(
-                    {**scope, "path": meta["path"], "raw_path": meta["path"].encode(),
-                     "root_path": "",
+                    {**scope,
                      "headers": self._without_session_cookie(scope["headers"])},
                     bytes(body))
                 started = False
@@ -390,10 +399,6 @@ class RemoteApplication(BaseApplication):
         finally:
             if held:
                 self._slots.release()
-
-    def forwarded_path(self, scope) -> str:
-        """The path of ``scope`` as the process sees it: the mount put back in front."""
-        return "/" + self.mount + scope["path"] if self.mount else scope["path"]
 
     def _without_session_cookie(self, headers: Any) -> list[tuple[bytes, bytes]]:
         """The headers of a request without the cookie of the server's session.
@@ -466,9 +471,8 @@ class RemoteApplication(BaseApplication):
         direction. A process that has not joined, dies or fails closes the
         client's socket with code 1011.
         """
-        path = self.forwarded_path(scope)
         record = HttpRecord().encode_websocket(
-            {**scope, "path": path, "raw_path": path.encode(), "root_path": "",
+            {**scope,
              "headers": self._without_session_cookie(scope["headers"])})
         client_open = True
         application_closed = False
@@ -487,7 +491,7 @@ class RemoteApplication(BaseApplication):
                     return
 
         try:
-            meta: dict[str, Any] = {"format": "websocket", "path": path}
+            meta: dict[str, Any] = {"format": "websocket"}
             if self.uses_session_websocket:
                 meta["spa_visit"] = scope["kajenn.spa_visit"]
                 if scope["auth"] is not None:

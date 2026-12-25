@@ -134,6 +134,7 @@ def reads(config):
         "server": {name: config("server." + name, default=None) for name in (
             "external_url", "max_threads", "debug", "shutdown_timeout_seconds",
             "abort_on_fatal_boot_error")},
+        "tasks": config("server.tasks.enabled"),
         "storage": config.storage_config(),
         "storage_mount": config("storage.local_1.base_path", default=None),
         "databases": config.databases(),
@@ -252,7 +253,7 @@ def test_the_process_does_not_receive_the_rest(folder, served):
         PATHS = ["applications.default", "applications.other.parameters.title",
                  "applications._auth.secret", "middleware.cors", "server.host", "server.port",
                  "server.kbus.keyfile", "server.kbus.address", "server.session.ttl",
-                 "server.websocket.origins", "server.tasks.enabled"]
+                 "server.websocket.origins"]
 
         def answer(config):
             return {path: config(path, default=None) for path in PATHS}

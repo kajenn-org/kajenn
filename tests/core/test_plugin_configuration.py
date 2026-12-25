@@ -30,6 +30,7 @@ from kajenn.config import AsgiConfigBuilder
 from kajenn.server_app.server_app import ServerApplication
 from tests.conftest import start_server
 from tests.storage_support import MemoryAuthStore
+from tests.external_site import write_site
 
 STAFF = [(b"authorization", b"Bearer staff_token")]
 BOSS = [(b"authorization", b"Bearer boss_token")]
@@ -349,7 +350,7 @@ async def spawned_status(server: AsgiServer, path: str) -> int:
 
 async def test_a_spawned_application_applies_the_recipe_in_its_own_process(tmp_path: Any) -> None:
     config = tmp_path / "config.py"
-    config.write_text(SPAWNED_RECIPE)
+    write_site(config, SPAWNED_RECIPE)
     async with running(str(config)) as server:
         assert await spawned_status(server, "/shop/products/list") == 401
         assert await spawned_status(server, "/shop/products/delete") == 200

@@ -20,7 +20,10 @@ databases, the lifespan and the state. ``BaseServer`` is this plus the dispatch
 of the requests to the applications it serves. This module does not import
 uvicorn, thus a process that opens no HTTP listener can use it.
 
-The class that extends it gives ``applications``, the applications by code.
+``hosted_applications`` are the applications whose hooks this process calls: in
+the server all of them, in the process of a remote application that one alone.
+What an application may read of the others, ``applications``, belongs to the
+class that extends this one.
 """
 
 from __future__ import annotations
@@ -50,8 +53,12 @@ class ApplicationParent:
     (``None`` keeps the stdlib default).
     """
 
+    kbus_role: str | None = None
+    """``application:<code>`` in the process of a remote application, ``None`` in the server."""
+
     def __init__(self, *, max_threads: int | None = None) -> None:
         super().__init__()
+        self._applications: dict[str, BaseApplication] = {}
         self._databases: dict[str, DbHandlerBase] = {}
         self._db_handlers: dict[type[DbHandlerBase], DbHandlerBase] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -71,11 +78,11 @@ class ApplicationParent:
         """
 
     @property
-    def applications(self) -> dict[str, BaseApplication]:
-        """The applications by code."""
-        raise NotImplementedError(f"{type(self).__name__} does not give its applications")
+    def hosted_applications(self) -> dict[str, BaseApplication]:
+        """The applications whose hooks this process calls, by code."""
+        return self._applications
 
-    async def applications_broadcast(
+    async def hosted_broadcast(
         self,
         method_name: str,
         *args: Any,
@@ -85,7 +92,7 @@ class ApplicationParent:
     ) -> list[tuple[str, Any]]:
         """Call ``method_name`` on every application and collect the answers.
 
-        Every application in ``applications`` is asked, in every state,
+        Every application in ``hosted_applications`` is asked, in every state,
         management application included, for the callable of that hook: in
         registration order, or in reverse order with ``reverse=True``. An
         application that answers none (its class has no ``@broadcast_hook``
@@ -101,7 +108,7 @@ class ApplicationParent:
         Returns:
             ``[(code, result)]`` for the applications that answered.
         """
-        apps = list(self.applications.values())
+        apps = list(self.hosted_applications.values())
         if reverse:
             apps.reverse()
         answers: list[tuple[str, Any]] = []

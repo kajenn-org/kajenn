@@ -12,3 +12,9 @@ The `KBusMixin`, which carries the server over the `kbus` library
 .. automodule:: kajenn.kbus_mixin
    :members:
    :show-inheritance:
+
+The process of a remote application hosts it over a `RemoteParent`.
+
+.. automodule:: kajenn.remote.parent
+   :members:
+   :show-inheritance:

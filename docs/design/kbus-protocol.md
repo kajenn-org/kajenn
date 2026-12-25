@@ -39,20 +39,60 @@ spawner receives ONE URL and puts it in the environment variable
 
 - `unix://<code>:<token>@<socket path>`
 - `wss://<code>:<token>@<host>:<port>/<path>` — the process verifies the
-  dispatcher's certificate with `server.kbus(cafile=...)` when given (it loads
-  the same configuration), with the system's authorities otherwise
+  dispatcher's certificate with `server.kbus(cafile=...)` when given, with the
+  system's authorities otherwise
 
-The command line is `<python> -m kajenn serve <source> --role application:<code>`
-and nothing more: the token never appears among the arguments. The process
-pops the variable, splits the name and the token from the address and connects
-a `kbus.Member(<code>, secret=<token>)`. A member with an unknown name or a
+What the process needs before it connects travels in a second variable,
+`KAJENN_KBUS_OPTIONS`: the limits of `server.kbus` and the path of `cafile`, as
+JSON. It carries nothing else.
+
+The command line is `<python> -P -m kajenn.remote --path <folder>...` and
+nothing more: the token never appears among the arguments. The folders are
+those of `config.py` and the working directory, each only when the server
+imports from it. The process removes both variables from its environment,
+splits the name and the token from the address and connects a
+`kbus.Member(<code>, secret=<token>)`. A member with an unknown name or a
 wrong secret is refused by the dispatcher (`kbus.Rejected`).
+
+## The environment of the process
+
+The process does not inherit the environment of the server. It receives:
+
+- the variables of the system: `PATH`, `HOME`, `TMPDIR`, `TZ`, `LANG`,
+  `LC_ALL` and `LC_CTYPE`;
+- the variables of kajenn: `KAJENN_FRAME_MAX_BYTES` and
+  `KAJENN_HTTP_MAX_BODY_BYTES`;
+- each variable that an `EnvResolver` reads, in the part of the configuration
+  the process receives;
+- each variable that the recipe names in
+  `application(environment_names=[...])`.
+
+`PYTHONPATH` is not in the list: a recipe that needs it names it.
+
+## The configuration
+
+The process does not read `config.py`. After it connects it calls
+`server.configuration` with `meta = {"protocol": <int>, "version": <str>}`. The
+reply carries the live configuration of that moment, reduced to what the
+application can read: the site, a part of the server section, `storage`,
+`databases`, `plugins`, `openapi` and the branch of the application itself. A
+value written with an `EnvResolver` travels as the name of the variable.
+
+`protocol` is a number that changes only when the dialogue between the server
+and the process changes. A different number is refused with `kbus.Refused`
+before the configuration travels. The server writes both versions in its log.
+The process accepts the configuration only as the reply to its own call.
+
+The classes of the configuration travel as import paths. A class written
+inside `config.py` has no such path: the server writes an error that names it,
+and the application stays disabled. Write the application in a module that
+Python can import, for example beside `config.py`.
 
 ## Joined
 
-The dedicated process of an application mounted with `spawner="subprocess"`
-loads the same configuration and builds only its own application. It connects,
-runs that application's `on_startup`, then calls `server.joined` with
+The process builds only its own application over the configuration it
+received. It runs that application's `on_startup`, then calls `server.joined`
+with
 `meta = {"well_known": {...}, "default_well_known": {...}, "declared_tags": [...],
 "system_users": [...], "pid": <pid>, "started": <bool>}`:
 the first two dicts are the application's `active_well_known()` and
@@ -67,7 +107,7 @@ default: the declared one answers. See [well-known URLs](../guides/hidden-paths.
 `started` is false when `on_startup` raised. The application then stays
 disabled and answers 503, as an application of the server's own process does.
 
-Until its process has joined, a mount answers 503 and `kbus_call` towards it
+Until it has joined, the process serves only `remove`. A mount answers 503 and `kbus_call` towards it
 raises `KBusCallError` with status 503; its well-known paths answer 404
 "unimplemented well-known URL".
 
@@ -80,8 +120,9 @@ refuses with `kbus.Refused`:
 - a message to another process: call its route with `kbus_call`, which goes
   through the server;
 - a stream to the server;
-- a route of the `server` member other than a mounted route, `joined`,
-  `spa_push` and `application_failed`.
+- a route of the `server` member other than a mounted route, `configuration`,
+  `joined`, `send_message`, `applications_broadcast`, `spa_push` and
+  `application_failed`.
 
 A mounted route receives the identity that the process declares, without the
 tags `SERVER_ADMIN` and `AUTH_ADMIN`. Thus no process can use a management
@@ -221,6 +262,23 @@ In an application's dedicated process, a `kbus_call` to a path outside its own
 application goes to
 the `server` member, which serves it through the demux exactly like an
 in-process call; a transport failure raises `KBusCallError` with status 503.
+An application on the site root sends each of its paths to the server, which
+knows the other mounts.
+
+## What the application finds in `self.server`
+
+`self.server` in the process is a `RemoteParent`, not a server. It answers by
+itself for `config`, `storage`, the databases, `run_sync`, `run_on_loop`,
+`requests`, `state`, `external_url` and `debug`. It asks the server for
+`authenticate`, `kbus_call`, `kbus_post`, `send_message` and
+`applications_broadcast`, with the same arguments and answers.
+
+- `applications` raises a `RuntimeError`: the other applications are not in the
+  process. Send a command to a route of the other application with `kbus_call`.
+- The server refuses an `applications_broadcast` of a method that
+  `BaseApplication` declares, for example `on_shutdown`.
+- A broadcast from `on_startup` fails for the application that asks, because it
+  has not joined.
 
 ## Statuses at the mount
 
@@ -240,7 +298,7 @@ A joined member that disconnects while the server runs is handed back to its
 spawner with the recorded pid; a process that exits without being stopped
 (before or after it joined) is handed back too, one relaunch for the two
 signals of one process. In the process, the closed connection to the server
-ends the role. The relaunches of a role are spaced by a backoff measured from
+ends the process. The relaunches of an application are spaced by a backoff measured from
 the previous start: 1 s, doubling up to 30 s, back to 1 s once the process
 stayed joined 60 s; attempts are not limited, one relaunch is pending per role
 at most, and `stop` cancels it and ends the process at shutdown (killed past

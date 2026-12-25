@@ -55,7 +55,7 @@ Claim anchors: [`on_shutdown`](../../../src/kajenn/application.py#BaseApplicatio
 ## Relaunch and stop of an external application's process
 
 `SubprocessSpawner` starts the process of each external application as
-`python -m kajenn serve <source> --role application:<code>`.
+`python -P -m kajenn.remote --path <folder>...`.
 
 - `relaunch` starts the process of a role again. `KBusMixin` calls it when a
   joined member disconnects (`_member_lost`) and when a process ends without
@@ -67,7 +67,8 @@ Claim anchors: [`on_shutdown`](../../../src/kajenn/application.py#BaseApplicatio
   starts over when the process stayed joined `RELAUNCH_RESET` (60.0 s).
   Attempts are not limited. A relaunch is never queued twice for one role.
 - Every relaunch carries a new URL with a new token (`_mint_url`); the previous
-  token stops admitting.
+  token stops admitting. The process then asks for the live configuration of
+  that moment.
 - `stop` cancels a pending relaunch, sends SIGTERM, and kills the process past
   `shutdown_timeout`. `KBusMixin` builds every spawner with
   `shutdown_timeout=self.shutdown_timeout_seconds` and stops all external

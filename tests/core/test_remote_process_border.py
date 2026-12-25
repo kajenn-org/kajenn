@@ -40,6 +40,7 @@ import pytest
 from kajenn import AsgiServer, Avatar
 from kajenn.exceptions import KBusCallError
 from kajenn.spawner import SPAWNERS, Spawner
+from tests.external_site import write_site
 
 from .test_external_application import running
 from .test_external_application_websocket import Socket
@@ -167,7 +168,7 @@ INPROCESS = 'mount="alfa"'
 def write_recipe(tmp_path, alfa: str = SPAWNED) -> str:
     """The recipe with ``alfa`` declared by ``alfa``; its hooks write to ``tmp_path / "log"``."""
     path = tmp_path / "config.py"
-    path.write_text(RECIPE.replace("TMP_PATH", str(tmp_path)).replace("ALFA", alfa))
+    write_site(path, RECIPE.replace("TMP_PATH", str(tmp_path)).replace("ALFA", alfa))
     return str(path)
 
 
@@ -258,8 +259,8 @@ class ByHand(Spawner):
     urls: list[str]
     relaunched: list[str]
 
-    def __init__(self, source: str, **kwargs: Any) -> None:
-        super().__init__(source, **kwargs)
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
         self.urls, self.relaunched = [], []
 
     async def ensure(self, role: str, *, url: str, environment: dict[str, str]) -> None:

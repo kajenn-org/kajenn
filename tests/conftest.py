@@ -50,6 +50,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable
@@ -81,6 +82,12 @@ def kajenn_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home.mkdir()
     monkeypatch.setenv(HOME_ENV, str(home))
     return home
+
+
+@pytest.fixture(autouse=True)
+def import_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: the folders a test adds to ``sys.path`` (``write_site``) end with it."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
 
 
 #: The lifespans ``start_server`` opened in the running test, by server identity.

@@ -70,8 +70,25 @@ The raw WebSocket seam owns its handshake and Origin/auth checks. Read
 
 To host an application in **another process**, declare it with `spawner=` on
 its own `application` element (`spawner="subprocess"`): the server starts a
-process from the same configuration that serves only that application, and its
+process that serves only that application, and its
 routes stay reachable through `server.kbus_call(path, data)`. The process
+does not execute `config.py`: it receives from the server the configuration of
+its own application. Write the application class in a module that Python can
+import, for example beside `config.py`, not inside it.
+
+The process does not inherit the environment of the server. A value written
+with an `EnvResolver` reaches it without a declaration. Name the other
+variables, for example those a library reads, with `environment_names`:
+
+```python
+apps.application(code="shop", app_class=Shop, spawner="subprocess",
+                 environment_names=["LD_LIBRARY_PATH", "OPENAI_API_KEY"])
+```
+
+The other applications are not in the process: `self.server.applications`
+raises an error there. Send them a command with `self.server.kbus_call`.
+
+The process
 connects back to the server over the kbus library; `server.kbus(address=...)`
 chooses where the server listens — `unix://<path>` or
 `wss://<host>:<port>/<path>` with `certfile`, `keyfile` and optionally

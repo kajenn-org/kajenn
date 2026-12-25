@@ -75,7 +75,7 @@ from __future__ import annotations
 import inspect
 import logging
 import time
-from typing import TYPE_CHECKING, Any, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
 
 import uvicorn
 
@@ -187,7 +187,6 @@ class BaseServer(ApplicationParent):
                 f"{type(self).__name__}.__init__() got unexpected keyword arguments: {unexpected}"
             )
         super().__init__(max_threads=max_threads)
-        self._applications: dict[str, BaseApplication] = {}
         self._by_mount: dict[str, BaseApplication] = {}
         self._enabled: set[str] = set()
         self._disabled: dict[str, str] = {}
@@ -226,7 +225,23 @@ class BaseServer(ApplicationParent):
     @property
     def applications(self) -> dict[str, BaseApplication]:
         """The served applications keyed by their ``code``."""
-        return self._applications
+        return self.hosted_applications
+
+    async def applications_broadcast(
+        self,
+        method_name: str,
+        *args: Any,
+        on_error: Callable[[str, Exception], Any] | None = None,
+        reverse: bool = False,
+        **kwargs: Any,
+    ) -> list[tuple[str, Any]]:
+        """Call the ``@broadcast_hook`` method ``method_name`` on every served application.
+
+        The rules are those of ``hosted_broadcast``: every application is
+        asked, in every state, and ``on_error`` receives the ones that raise.
+        """
+        return await self.hosted_broadcast(
+            method_name, *args, on_error=on_error, reverse=reverse, **kwargs)
 
     @property
     def root_application(self) -> BaseApplication | None:

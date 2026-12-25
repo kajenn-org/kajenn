@@ -23,7 +23,6 @@ handler does to its arguments reaches the caller.
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import pytest
@@ -32,7 +31,6 @@ from genro_routes import route
 import kajenn
 from kajenn import AsgiServer, BaseApplication, BaseServer, KBusMixin, RoutedApplication
 from kajenn.exceptions import KBusCallError
-from kajenn.remote_application import RemoteApplication
 from kajenn.session.avatar import Avatar
 from tests.conftest import start_server
 
@@ -165,15 +163,6 @@ async def test_a_call_to_no_application_is_a_404():
     with pytest.raises(KBusCallError) as missing:
         await AsgiServer().kbus_call("/nowhere/x")
     assert missing.value.status == 404
-
-
-async def test_an_external_application_without_a_configuration_source_does_not_start():
-    server = AsgiServer(applications=[(RemoteApplication, {"code": "billing", "spawner": "subprocess"})])
-    inbox: asyncio.Queue = asyncio.Queue()
-    outbox: asyncio.Queue = asyncio.Queue()
-    await inbox.put({"type": "lifespan.startup"})
-    with pytest.raises(RuntimeError, match="configuration file or template"):
-        await server({"type": "lifespan", "asgi": {"version": "3.0"}}, inbox.get, outbox.put)
 
 
 class TestKBusMixin:

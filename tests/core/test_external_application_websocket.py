@@ -29,6 +29,7 @@ import signal
 from typing import Any
 
 from kajenn import AsgiServer
+from tests.external_site import write_site
 
 from .test_external_application import RECIPE, answering, request, running
 from .test_external_application_streaming import wait_for_file
@@ -72,7 +73,7 @@ def write_socket_recipe(tmp_path, *, declaration: str = 'spawner="subprocess"') 
             .replace("app_class=Billing, DECLARATION", f"app_class=Sockets, {declaration}")
             .replace("STARTUP_DELAY", "0.2"))
     path = tmp_path / "config.py"
-    path.write_text(text)
+    write_site(path, text)
     return str(path)
 
 

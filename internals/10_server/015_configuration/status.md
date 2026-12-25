@@ -58,8 +58,9 @@ and `debug`; its children are `session`, `tasks`, `websocket` and `kbus`.
   `unix://` or `wss://`, and a `wss://` address without `certfile` and
   `keyfile`, raise `ValueError`.
 - **`applications`.** An application entry declared with `spawner` becomes a
-  `RemoteApplication`. In an application's dedicated process (the `role`
-  kwarg) only that application is built, without the `PROXY_OPTIONS`.
+  `RemoteApplication`. An application's dedicated process receives the site, a
+  part of the server section, the shared sections and its own branch; it builds
+  that application without the `PROXY_OPTIONS`.
 - **`_server` entry.** `application(code="_server")` without `app_class` gets
   `ServerApplication`. An `app_class` that is not a `ServerApplication`
   subclass raises `ValueError`.
