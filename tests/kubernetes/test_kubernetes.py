@@ -108,6 +108,8 @@ class Namespace:
 
     def start_application(self) -> None:
         self.kubectl("apply", "--filename", str(FOLDER / "application.yaml"))
+        # Kubernetes creates the pod after it answers.
+        until(lambda: self.kubectl("get", "pods", "--selector", "app=shop", "--output", "name"), 30)
 
     def pod(self) -> dict[str, Any]:
         """The newest pod of the application."""
