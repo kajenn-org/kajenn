@@ -143,7 +143,7 @@ class TaskManager:
     async def _drain_pending(self) -> None:
         """Assign every pending task to the worker and launch its execution.
 
-        Each task is claimed with an atomic ``assign`` (pending -> active) and its
+        Each task is claimed with ``assign`` (pending -> active) and its
         ``execute`` runs as its own loop task (fire-and-forget); the sync handler
         body inside ``execute`` goes to the pool, not this loop. The spool is
         synchronous: its calls run in a thread (``asyncio.to_thread``).

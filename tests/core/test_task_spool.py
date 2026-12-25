@@ -20,6 +20,7 @@ behind each state, cancel/result round-trips, terminal invariants (re-settle
 raises), owner/status queries and purge.
 """
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -237,3 +238,39 @@ class TestPurge:
 
     def test_purge_missing(self, spool: TaskSpool) -> None:
         assert spool.purge("ghost") is False
+
+
+class TestReadWhileMoving:
+    """A move is a copy and a delete: a reader never misses the task meanwhile."""
+
+    def test_every_read_finds_a_moving_task(self, spool: TaskSpool) -> None:
+        # wf:contract: while another thread assigns and settles a created task, get always
+        # wf:contract: answers its descriptor, read_params its params, and read_result
+        # wf:contract: None or the whole result; none of them raises (#127).
+        for index in range(60):
+            task_id = f"t{index}"
+            make_task(spool, task_id)
+
+            def work(task_id: str = task_id) -> None:
+                spool.assign(task_id, "local")
+                spool.write_result(task_id, "local", {"value": 5})
+                spool.settle(task_id, "local", "ok")
+
+            worker = threading.Thread(target=work)
+            worker.start()
+            while worker.is_alive():
+                descriptor = spool.get(task_id)
+                assert descriptor is not None and descriptor["task_id"] == task_id
+                assert spool.read_params(task_id) == {"pkeys": [1, 2, 3]}
+                assert spool.read_result(task_id) in (None, {"value": 5})
+            worker.join()
+            settled = spool.get(task_id)
+            assert settled is not None and settled["status"] == "terminated"
+
+    def test_a_corrupt_descriptor_raises(self, spool: TaskSpool, tmp_path: Path) -> None:
+        # wf:contract: a descriptor that never becomes valid JSON raises ValueError: it is
+        # wf:contract: not reported as a missing task.
+        make_task(spool)
+        (tmp_path / "batches" / "pending" / "t1" / "descriptor.json").write_text("{")
+        with pytest.raises(ValueError):
+            spool.get("t1")
