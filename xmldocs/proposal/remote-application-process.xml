@@ -241,11 +241,11 @@ await self.server.kbus_call("/beta/total", {"order": 7})
   </solution>
 
   <decisions>
-    <decision id="d-config-source" status="proposed">
+    <decision id="d-config-source" status="decided">
       <question>How does the process receive its configuration?</question>
       <option id="d-config-source-server" title="The main process sends it over kbus">
         <list>
-          <item>Proposed. The process does not execute <c>config.py</c> and does not import the other applications.</item>
+          <item>The process does not execute <c>config.py</c> and does not import the other applications.</item>
           <item>Necessary for a different image, which contains no <c>config.py</c>.</item>
           <item>The class must be in a module that Python can import, not in <c>config.py</c>.</item>
         </list>
@@ -256,6 +256,7 @@ await self.server.kbus_call("/beta/total", {"order": 7})
           <item>The process imports all the applications and uses more memory.</item>
         </list>
       </option>
+      <choice option="d-config-source-server" by="GP" date="2026-12-25"/>
     </decision>
 
     <decision id="d-session" status="decided">

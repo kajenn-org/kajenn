@@ -270,9 +270,10 @@ The new classes and the new command have no name. The owner gives the names.
 
 ### Decisions
 
-- **d-config-source** `proposed` — How does the process receive its configuration?
+- **d-config-source** `decided` — How does the process receive its configuration?
    1. **The main process sends it over kbus** *(example in the full document)*
    2. **The process reads config.py and keeps its part** *(example in the full document)*
+   → Choice: **The main process sends it over kbus** (GP, 2026-12-25)
 - **d-session** `decided` — Does the remote application get the session of the server?
    1. **No: request.session stays None**: A SPA application uses its connection. A different application uses a token. This is a declared difference from the in-process case.
    2. **Yes: the session travels with the request**: Chosen first on 2026-12-25, then replaced on the same day.

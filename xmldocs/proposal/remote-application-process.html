@@ -316,9 +316,9 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
       <p>The new classes and the new command have no name. The owner gives the names.</p>
     </section>
   </section><section class="part decisions"><h2>Decisions</h2>
-    <div class="box decision decision-proposed" id="d-config-source"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-config-source</span></div><div class="question">How does the process receive its configuration?</div><ol class="options"><li id="d-config-source-server"><b>The main process sends it over kbus</b>
+    <div class="box decision decision-decided" id="d-config-source"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-config-source</span></div><div class="question">How does the process receive its configuration?</div><ol class="options"><li id="d-config-source-server" class="chosen"><b>The main process sends it over kbus</b>
         <ul>
-          <li>Proposed. The process does not execute <code>config.py</code> and does not import the other applications.</li>
+          <li>The process does not execute <code>config.py</code> and does not import the other applications.</li>
           <li>Necessary for a different image, which contains no <code>config.py</code>.</li>
           <li>The class must be in a module that Python can import, not in <code>config.py</code>.</li>
         </ul>
@@ -327,7 +327,7 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
           <li>The class can be in <code>config.py</code>.</li>
           <li>The process imports all the applications and uses more memory.</li>
         </ul>
-      </li></ol></div>
+      </li></ol><div class="choice"><b>Choice: The main process sends it over kbus</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
 
     <div class="box decision decision-decided" id="d-session"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-session</span></div><div class="question">Does the remote application get the session of the server?</div><ol class="options"><li id="d-session-none" class="chosen"><b>No: request.session stays None</b>
         <p>A SPA application uses its connection. A different application uses a token. This is a declared difference from the in-process case.</p>
