@@ -50,6 +50,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -84,6 +85,17 @@ def kajenn_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
+#: The variable that makes coverage start in a child process.
+COVERAGE_VARIABLE = "COVERAGE_PROCESS_CONFIG"
+
+
+def measured(environment: dict[str, str]) -> dict[str, str]:
+    """``environment`` for a process that a test starts itself, measured like the others."""
+    if COVERAGE_VARIABLE in os.environ:
+        return {**environment, COVERAGE_VARIABLE: os.environ[COVERAGE_VARIABLE]}
+    return environment
+
+
 @pytest.fixture(autouse=True)
 def measured_processes(monkeypatch: pytest.MonkeyPatch) -> None:
     """Autouse: coverage also measures the processes of the remote applications.
@@ -92,7 +104,7 @@ def measured_processes(monkeypatch: pytest.MonkeyPatch) -> None:
     and those processes do not inherit the environment of the server.
     """
     monkeypatch.setattr(spawner, "SYSTEM_VARIABLES",
-                        (*spawner.SYSTEM_VARIABLES, "COVERAGE_PROCESS_CONFIG"))
+                        (*spawner.SYSTEM_VARIABLES, COVERAGE_VARIABLE))
 
 
 @pytest.fixture(autouse=True)

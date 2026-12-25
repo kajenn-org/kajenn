@@ -9,6 +9,7 @@ when you need it; its guide names any additional prerequisites.
 :hidden:
 
 applications
+containers
 requests
 sessions
 authentication
@@ -53,6 +54,7 @@ configuration
 
 ## Run a site
 
+- [Applications in containers](containers.md): Docker Compose, Kubernetes, credentials and probes.
 - [CLI](cli.md): configuration files, named sites and reload.
 - [Lifecycle](lifecycle.md): startup, admission and shutdown.
 

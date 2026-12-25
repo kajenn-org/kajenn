@@ -31,6 +31,21 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
   application as text. The server does not import it.
 - `server.kbus(external_address=...)` gives the address that a process in
   another container calls.
+- `application(spawner="prepared", worker_credential=...)`: a platform such as
+  Docker Compose or Kubernetes starts the process of the application, and the
+  server admits it with that credential. The credential can change while the
+  server runs. See the guide "Applications in containers".
+- `python -m kajenn.remote --wait` waits for its server.
+  `KAJENN_WORKER_CREDENTIAL_FILE` names the file of the credential.
+  `KAJENN_WORKER_PROBE_PORT` opens `/live` and `/ready`.
+- The metric `kajenn_prepared_process_losses`.
+
+### Changed
+
+- An application that the administrator disabled stays disabled when its process
+  starts again. Only `enable` opens it.
+- `/_server/applications/remove` also answers `"until": "server_restart"`.
+- Kajenn requires kajenn-kbus 0.2.0 or later.
 
 ### Fixed
 

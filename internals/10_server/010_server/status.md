@@ -178,6 +178,11 @@ Modules: `kbus_mixin.py`, `spawner.py`, `remote_application.py`,
   are not limited. `stop` cancels a pending relaunch, terminates the process
   and kills it past `shutdown_timeout`. No test in `tests/` names the three
   relaunch constants.
+- **`PreparedSpawner`** starts nothing: a platform starts the process. The
+  server follows the `worker_credential` of the application with
+  `WorkerCredential`, every 10 seconds, and drops the process that entered with
+  a previous one. The process runs with `--wait` and answers `/live` and
+  `/ready` on `KAJENN_WORKER_PROBE_PORT`.
 - **`HttpRecord`** is the binary frame of a forwarded request: `b"HTTP"`, a
   version byte, the metadata length, the metadata as ascii JSON, then the body
   bytes. It encodes an http scope with its body, a response, and a websocket
@@ -187,9 +192,9 @@ Modules: `kbus_mixin.py`, `spawner.py`, `remote_application.py`,
   (default the frame ceiling). `DEFAULT_WARN_FRAME_SIZE` (1 MiB) has no
   consumer in `src/`.
 
-Claim anchors: [`KBusMixin`](../../../src/kajenn/kbus_mixin.py#KBusMixin), [`external_applications`](../../../src/kajenn/kbus_mixin.py#KBusMixin.external_applications), [`_serve_with_children`](../../../src/kajenn/kbus_mixin.py#KBusMixin._serve_with_children), [`_external_joined`](../../../src/kajenn/kbus_mixin.py#KBusMixin._external_joined), [`RemoteParent`](../../../src/kajenn/remote/parent.py#RemoteParent), [`_launch_options`](../../../src/kajenn/kbus_mixin.py#KBusMixin._launch_options), [`RemoteApplication`](../../../src/kajenn/remote_application.py#RemoteApplication), [`SubprocessSpawner`](../../../src/kajenn/spawner.py#SubprocessSpawner), [`stop`](../../../src/kajenn/spawner.py#SubprocessSpawner.stop), [`HttpRecord`](../../../src/kajenn/http_record.py#HttpRecord), [`frame_max_size`](../../../src/kajenn/transport_limits.py#frame_max_size), [`DEFAULT_WARN_FRAME_SIZE`](../../../src/kajenn/transport_limits.py#DEFAULT_WARN_FRAME_SIZE), [`RemoteApplication` built](../../../src/kajenn/asgi_server.py#AsgiServer._configured_kwargs).
+Claim anchors: [`KBusMixin`](../../../src/kajenn/kbus_mixin.py#KBusMixin), [`external_applications`](../../../src/kajenn/kbus_mixin.py#KBusMixin.external_applications), [`_serve_with_children`](../../../src/kajenn/kbus_mixin.py#KBusMixin._serve_with_children), [`_external_joined`](../../../src/kajenn/kbus_mixin.py#KBusMixin._external_joined), [`RemoteParent`](../../../src/kajenn/remote/parent.py#RemoteParent), [`_launch_options`](../../../src/kajenn/kbus_mixin.py#KBusMixin._launch_options), [`RemoteApplication`](../../../src/kajenn/remote_application.py#RemoteApplication), [`SubprocessSpawner`](../../../src/kajenn/spawner.py#SubprocessSpawner), [`stop`](../../../src/kajenn/spawner.py#SubprocessSpawner.stop), [`PreparedSpawner`](../../../src/kajenn/spawner.py#PreparedSpawner), [`WorkerCredential`](../../../src/kajenn/worker_credential.py#WorkerCredential), [`ServerEntry`](../../../src/kajenn/remote/entry.py#ServerEntry), [`Health`](../../../src/kajenn/remote/health.py#Health), [`HttpRecord`](../../../src/kajenn/http_record.py#HttpRecord), [`frame_max_size`](../../../src/kajenn/transport_limits.py#frame_max_size), [`DEFAULT_WARN_FRAME_SIZE`](../../../src/kajenn/transport_limits.py#DEFAULT_WARN_FRAME_SIZE), [`RemoteApplication` built](../../../src/kajenn/asgi_server.py#AsgiServer._configured_kwargs).
 
-Behavior evidence: `tests/core/test_external_application.py::test_a_mount_whose_process_has_not_joined_answers_503`, `test_a_killed_process_is_relaunched`, `tests/core/test_well_known_external.py::test_a_join_presenting_a_held_path_is_refused`, `tests/core/test_http_record.py`, `tests/core/test_remote_process.py`.
+Behavior evidence: `tests/core/test_external_application.py::test_a_mount_whose_process_has_not_joined_answers_503`, `test_a_killed_process_is_relaunched`, `tests/core/test_well_known_external.py::test_a_join_presenting_a_held_path_is_refused`, `tests/core/test_http_record.py`, `tests/core/test_remote_process.py`, `tests/core/test_prepared_application.py`, `tests/core/test_waiting_process.py`.
 
 ## Remaining design distance
 

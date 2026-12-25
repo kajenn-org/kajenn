@@ -21,6 +21,9 @@ of the server that it receives. ``ensure`` starts the process without waiting fo
 again a role whose member was lost or whose process ended without the server
 stopping it. ``on_exit(role)`` reports such an end. The backend is chosen by
 the ``spawner`` value of the configuration through ``SPAWNERS``.
+
+``prepared`` is the value for a process that a platform starts, for example in a
+container: its backend starts, stops and restarts nothing.
 """
 
 from __future__ import annotations
@@ -34,7 +37,8 @@ import time
 from collections.abc import Sequence
 from typing import Any, Callable
 
-__all__ = ["OPTIONS_VARIABLE", "PARENT_VARIABLE", "SPAWNERS", "Spawner", "SubprocessSpawner"]
+__all__ = ["OPTIONS_VARIABLE", "PARENT_VARIABLE", "PREPARED", "SPAWNERS", "PreparedSpawner",
+           "Spawner", "SubprocessSpawner"]
 
 #: The environment variable carrying the URL a spawned process connects to.
 PARENT_VARIABLE = "KAJENN_KBUS_PARENT"
@@ -42,6 +46,9 @@ PARENT_VARIABLE = "KAJENN_KBUS_PARENT"
 #: The environment variable with what the process needs before it connects: a
 #: JSON object with the ``limits`` of the kbus and the ``cafile``.
 OPTIONS_VARIABLE = "KAJENN_KBUS_OPTIONS"
+
+#: The ``spawner`` value of an application whose process a platform starts.
+PREPARED = "prepared"
 
 #: What Python and the C library read from the environment. They describe the
 #: machine: a process on the machine of the server receives them.
@@ -54,6 +61,11 @@ class Spawner:
     ``folders`` are the folders, on this machine, that the process imports from.
     """
 
+    #: False when a platform starts the processes: the server then admits them
+    #: with the ``worker_credential`` of the application, and calls neither
+    #: ``ensure`` nor ``relaunch``.
+    starts_processes = True
+
     def __init__(
         self,
         *,
@@ -64,6 +76,11 @@ class Spawner:
         self.folders = folders
         self.shutdown_timeout = shutdown_timeout
         self.on_exit = on_exit
+
+    @property
+    def running(self) -> int | None:
+        """How many processes still run; ``None`` when this backend does not know."""
+        return None
 
     async def ensure(self, role: str, *, url: str, environment: dict[str, str]) -> None:
         """Start the process playing ``role`` with ``url`` and ``environment``.
@@ -96,6 +113,18 @@ class Spawner:
         raise NotImplementedError
 
 
+class PreparedSpawner(Spawner):
+    """The processes are started, stopped and restarted by a platform."""
+
+    starts_processes = False
+
+    async def stop(self, role: str) -> None:
+        """Nothing to stop here: the server disconnects the process."""
+
+    def joined(self, role: str) -> None:
+        """Nothing to record here."""
+
+
 class SubprocessSpawner(Spawner):
     """Run each role as ``python -P -m kajenn.remote --path <folder>...``.
 
@@ -124,6 +153,10 @@ class SubprocessSpawner(Spawner):
         self.relaunches: dict[str, asyncio.Task[None]] = {}
         self.watchers: dict[str, asyncio.Task[None]] = {}
         self.logger = logging.getLogger(__name__)
+
+    @property
+    def running(self) -> int:
+        return sum(1 for process in self.processes.values() if process.returncode is None)
 
     async def ensure(self, role: str, *, url: str, environment: dict[str, str]) -> None:
         process = self.processes.get(role)
@@ -227,4 +260,5 @@ async def cancel_and_wait(task: asyncio.Task[Any]) -> None:
             raise
 
 
-SPAWNERS: dict[str, type[Spawner]] = {"subprocess": SubprocessSpawner}
+SPAWNERS: dict[str, type[Spawner]] = {
+    PREPARED: PreparedSpawner, "subprocess": SubprocessSpawner}
