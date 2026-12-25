@@ -319,7 +319,7 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
         <tr><td>6</td><td>Test in CI: the same process in a second container, with a different image, without <code>config.py</code> and without the files of the server. The test starts the container.</td><td>Proof that the contract is sufficient, before a container spawner exists. The memory is measured there, on Linux.</td></tr>
         <tr><td>7</td><td>The spawner that starts a container from the recipe.</td><td>The image is declared in the recipe. The process does not change.</td></tr>
       </table></div>
-      <p>The new classes and the new command have no name. The owner gives the names.</p>
+      <p>The fake parent is <code>RemoteParent</code>, the common part is <code>ApplicationParent</code>, and the command is <code>python -m kajenn.remote</code> (owner, 2026-12-25). Steps 1 to 5 are complete on the branch <code>exp/198-light-remote-process</code>. A minimal process uses 38.4 MiB, and 51.3 before (macOS, median of 7 pairs).</p>
     </section>
   </section><section class="part decisions"><h2>Decisions</h2>
     <div class="box decision decision-decided" id="d-config-source"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-config-source</span></div><div class="question">How does the process receive its configuration?</div><ol class="options"><li id="d-config-source-server" class="chosen"><b>The main process sends it over kbus</b>
@@ -341,11 +341,11 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
         <p>Chosen first on 2026-12-25, then replaced on the same day.</p>
       </li></ol><div class="choice"><b>Choice: No: request.session stays None</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
 
-    <div class="box decision decision-proposed" id="d-other-applications"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-other-applications</span></div><div class="question">What does <code>self.server.applications</code> give to an application?</div><ol class="options"><li id="d-other-applications-error"><b>An error that names kbus_call</b>
-        <p>Proposed for the fake parent.</p>
+    <div class="box decision decision-decided" id="d-other-applications"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-other-applications</span></div><div class="question">What does <code>self.server.applications</code> give to an application?</div><ol class="options"><li id="d-other-applications-error" class="chosen"><b>An error that names kbus_call</b>
+        <p>The same line works in process. The error says what to use in its place.</p>
       </li><li id="d-other-applications-none"><b>Only the application itself, as today</b>
         <p>The difference from the in-process case gives no message.</p>
-      </li></ol></div>
+      </li></ol><div class="choice"><b>Choice: An error that names kbus_call</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
 
     <div class="box decision decision-decided" id="d-image"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-image</span></div><div class="question">Is a different image for an application part of this design?</div><ol class="options"><li id="d-image-now" class="chosen"><b>Yes: the process is designed for it from the start</b></li><li id="d-image-later"><b>No: separate work after the light process</b></li></ol><div class="choice"><b>Choice: Yes: the process is designed for it from the start</b><span class="muted"> (GP, 2026-12-25)</span><div>If not, the solution risks an immediate change.</div></div></div>
 
@@ -405,7 +405,7 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
       </li></ol></div>
 
     <div class="box decision decision-decided" id="d-environment"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-environment</span></div><div class="question">Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.</div><ol class="options"><li id="d-environment-declared" class="chosen"><b>The variables of the system, the variables that its configuration reads, and the names listed in the recipe</b>
-        <p>The list is for the code and the libraries that read <code>os.environ</code>. The word in the recipe has no name.</p>
+        <p>The list is for the code and the libraries that read <code>os.environ</code>. The word in the recipe is <code>environment_names</code> (owner, 2026-12-25).</p>
       </li><li id="d-environment-all"><b>All of them, as today</b>
         <p>Nothing breaks. The application can read the secrets of the server.</p>
       </li></ol><div class="choice"><b>Choice: The variables of the system, the variables that its configuration reads, and the names listed in the recipe</b><span class="muted"> (GP, 2026-12-25)</span></div></div>

@@ -271,7 +271,7 @@ The line is the same when `alfa` and `beta` are in process or remote. Two remote
 | 6 | Test in CI: the same process in a second container, with a different image, without `config.py` and without the files of the server. The test starts the container. | Proof that the contract is sufficient, before a container spawner exists. The memory is measured there, on Linux. |
 | 7 | The spawner that starts a container from the recipe. | The image is declared in the recipe. The process does not change. |
 
-The new classes and the new command have no name. The owner gives the names.
+The fake parent is `RemoteParent`, the common part is `ApplicationParent`, and the command is `python -m kajenn.remote` (owner, 2026-12-25). Steps 1 to 5 are complete on the branch `exp/198-light-remote-process`. A minimal process uses 38.4 MiB, and 51.3 before (macOS, median of 7 pairs).
 
 ### Decisions
 
@@ -283,9 +283,10 @@ The new classes and the new command have no name. The owner gives the names.
    1. **No: request.session stays None**: A SPA application uses its connection. A different application uses a token. This is a declared difference from the in-process case.
    2. **Yes: the session travels with the request**: Chosen first on 2026-12-25, then replaced on the same day.
    → Choice: **No: request.session stays None** (GP, 2026-12-25)
-- **d-other-applications** `proposed` — What does `self.server.applications` give to an application?
-   1. **An error that names kbus_call**: Proposed for the fake parent.
+- **d-other-applications** `decided` — What does `self.server.applications` give to an application?
+   1. **An error that names kbus_call**: The same line works in process. The error says what to use in its place.
    2. **Only the application itself, as today**: The difference from the in-process case gives no message.
+   → Choice: **An error that names kbus_call** (GP, 2026-12-25)
 - **d-image** `decided` — Is a different image for an application part of this design?
    1. **Yes: the process is designed for it from the start**
    2. **No: separate work after the light process**
@@ -312,7 +313,7 @@ The new classes and the new command have no name. The owner gives the names.
    1. **One time, in the configuration of the server**: Proposed. The same recipe runs on a different platform with one changed value. An application with `spawner="subprocess"` is a child process. An application with an image is started by that platform. The two together are an error at boot. Without the two, the application stays in process.
    2. **On each application, with the value of spawner**: One server can use child processes and containers together. A change of platform changes each application.
 - **d-environment** `decided` — Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.
-   1. **The variables of the system, the variables that its configuration reads, and the names listed in the recipe**: The list is for the code and the libraries that read `os.environ`. The word in the recipe has no name.
+   1. **The variables of the system, the variables that its configuration reads, and the names listed in the recipe**: The list is for the code and the libraries that read `os.environ`. The word in the recipe is `environment_names` (owner, 2026-12-25).
    2. **All of them, as today**: Nothing breaks. The application can read the secrets of the server.
    → Choice: **The variables of the system, the variables that its configuration reads, and the names listed in the recipe** (GP, 2026-12-25)
 - **d-shared-sections** `decided` — Which values of the shared sections does an application receive? Today it receives the key of the storage and the address of each database of the server, also when it does not use them.

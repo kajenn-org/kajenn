@@ -242,7 +242,7 @@ await self.server.kbus_call("/beta/total", {"order": 7})
         <row><cell>6</cell><cell>Test in CI: the same process in a second container, with a different image, without <c>config.py</c> and without the files of the server. The test starts the container.</cell><cell>Proof that the contract is sufficient, before a container spawner exists. The memory is measured there, on Linux.</cell></row>
         <row><cell>7</cell><cell>The spawner that starts a container from the recipe.</cell><cell>The image is declared in the recipe. The process does not change.</cell></row>
       </table>
-      <p>The new classes and the new command have no name. The owner gives the names.</p>
+      <p>The fake parent is <c>RemoteParent</c>, the common part is <c>ApplicationParent</c>, and the command is <c>python -m kajenn.remote</c> (owner, 2026-12-25). Steps 1 to 5 are complete on the branch <c>exp/198-light-remote-process</c>. A minimal process uses 38.4 MiB, and 51.3 before (macOS, median of 7 pairs).</p>
     </section>
   </solution>
 
@@ -276,14 +276,15 @@ await self.server.kbus_call("/beta/total", {"order": 7})
       <choice option="d-session-none" by="GP" date="2026-12-25"/>
     </decision>
 
-    <decision id="d-other-applications" status="proposed">
+    <decision id="d-other-applications" status="decided">
       <question>What does <c>self.server.applications</c> give to an application?</question>
       <option id="d-other-applications-error" title="An error that names kbus_call">
-        <p>Proposed for the fake parent.</p>
+        <p>The same line works in process. The error says what to use in its place.</p>
       </option>
       <option id="d-other-applications-none" title="Only the application itself, as today">
         <p>The difference from the in-process case gives no message.</p>
       </option>
+      <choice option="d-other-applications-error" by="GP" date="2026-12-25"/>
     </decision>
 
     <decision id="d-image" status="decided">
@@ -378,7 +379,7 @@ await self.server.kbus_call("/beta/total", {"order": 7})
     <decision id="d-environment" status="decided">
       <question>Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.</question>
       <option id="d-environment-declared" title="The variables of the system, the variables that its configuration reads, and the names listed in the recipe">
-        <p>The list is for the code and the libraries that read <c>os.environ</c>. The word in the recipe has no name.</p>
+        <p>The list is for the code and the libraries that read <c>os.environ</c>. The word in the recipe is <c>environment_names</c> (owner, 2026-12-25).</p>
       </option>
       <option id="d-environment-all" title="All of them, as today">
         <p>Nothing breaks. The application can read the secrets of the server.</p>
