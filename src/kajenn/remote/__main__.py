@@ -14,10 +14,7 @@
 
 """``python -m kajenn.remote``: the life of the process of one remote application.
 
-The process starts with two environment variables: ``KAJENN_KBUS_PARENT``, the
-URL of the server with the name and the token of the application, and
-``KAJENN_KBUS_OPTIONS``, a JSON object with what the connection needs
-(``limits``, ``cafile``). It removes both from its environment, then:
+The process finds its server in the environment (``ServerEntry``), then:
 
 1. it connects to the server;
 2. it calls ``server.configuration`` with its protocol number, and loads only
@@ -25,79 +22,137 @@ URL of the server with the name and the token of the application, and
 3. it builds the application over a ``RemoteParent`` and runs its startup;
 4. it calls ``server.joined``: from then on the server sends requests.
 
-SIGTERM, SIGINT or the loss of the connection ends it. It opens no HTTP listener
-and reads no configuration file. Each ``--path`` is a folder that Python imports
-from: the server gives the ones of its own that the application can need.
+SIGTERM, SIGINT or the loss of the connection ends it. It reads no
+configuration file. Each ``--path`` is a folder that Python imports from: the
+server gives the ones of its own that the application can need.
+
+A process that the server starts ends at the first error of steps 1 and 2: the
+server starts it again. A process that a platform starts has ``--wait``: it
+repeats these two steps until the server answers. After them it does not wait
+any more: when ``on_startup`` raises it tells the server and ends with code 1,
+and when it loses the connection it ends. The platform starts it again.
+
+``KAJENN_WORKER_PROBE_PORT`` opens a port with the two answers of
+``ProbeServer``. Without it the process opens no listener.
+``KAJENN_WORKER_STARTUP_TIMEOUT`` is how many seconds the construction of the
+application can take before ``/live`` says 503.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import json
+import contextlib
 import os
 import signal
-import ssl
 import sys
 import time
-from importlib.metadata import version
 from typing import Any
 
 import kbus
 from genro_toolbox.smartasync import set_sync
 
 from ..config.transport import load_configuration
-from ..kbus_service import PROTOCOL, SERVER_MEMBER
-from ..spawner import OPTIONS_VARIABLE, PARENT_VARIABLE
+from ..kbus_service import SERVER_MEMBER
+from ..lifespan import FatalBootError
+from .entry import ATTEMPT_TIMEOUT, ServerEntry
+from .health import Health, ProbeServer
 from .parent import RemoteParent
 
+#: The environment variables of the probes, and the default of the second one.
+PROBE_PORT_VARIABLE = "KAJENN_WORKER_PROBE_PORT"
+STARTUP_TIMEOUT_VARIABLE = "KAJENN_WORKER_STARTUP_TIMEOUT"
+STARTUP_TIMEOUT = "300"
 
-async def serve(folders: list[str]) -> None:
-    """Run the application until the server, or a signal, ends the process."""
+#: Seconds the goodbye to the server can take: a blocked server does not answer it.
+GOODBYE_TIMEOUT = 5.0
+
+
+async def serve(folders: list[str], wait: bool) -> int:
+    """Run the application until the server, or a signal, ends the process.
+
+    Returns the exit code of the process.
+    """
     # The storage nodes are synchronous here as in the server (StorageMixin).
     # Every task of this process inherits it, thus it comes before the first one.
     set_sync()
     stop = asyncio.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(number, stop.set)
-    scheme, _, rest = os.environ.pop(PARENT_VARIABLE).partition("://")
-    options = json.loads(os.environ.pop(OPTIONS_VARIABLE))
-    credentials, _, location = rest.partition("@")
-    code, _, token = credentials.partition(":")
+    startup_timeout = float(os.environ.pop(STARTUP_TIMEOUT_VARIABLE, STARTUP_TIMEOUT))
+    probe_port = os.environ.pop(PROBE_PORT_VARIABLE, None)
+    health = Health(startup_timeout)
+    if probe_port is not None:
+        ProbeServer(int(probe_port), health)
+    beating = asyncio.create_task(health.beat())
+    entry = ServerEntry(os.environ)
     parent: RemoteParent | None = None
 
     async def handler(message: kbus.Message, reply: Any) -> None:
         if message.meta["from"] != SERVER_MEMBER:
             raise kbus.Refused("only the server speaks to the process of an application")
         if parent is None:
-            raise kbus.Refused(f"application {code!r} is not built")
+            raise kbus.Refused(f"application {entry.code!r} is not built")
         await parent.serve(message, reply)
 
-    member = kbus.Member(code, secret=token, handler=handler,
-                         limits=kbus.Limits(**options["limits"]))
-    context = ssl.create_default_context(cafile=options["cafile"]) if scheme == "wss" else None
-    await member.connect(f"{scheme}://{location}", ssl=context)
+    entering = asyncio.create_task(entry.enter(handler) if wait else entry.attempt(handler))
+    await first_of(entering, asyncio.create_task(stop.wait()))
+    if entering.cancelled():
+        return 0
+    member, configuration = entering.result()
     try:
-        answer = await member.call(f"{SERVER_MEMBER}.configuration", kbus.Message(
-            {"protocol": PROTOCOL, "version": version("kajenn")}))
+        health.building()
         sys.path[:0] = folders
-        parent = RemoteParent(load_configuration(answer.payload), code, member)
+        parent = RemoteParent(load_configuration(configuration), entry.code, member)
         began = time.perf_counter()
-        await parent.lifespan.startup()
+        try:
+            await parent.lifespan.startup()
+        except FatalBootError:
+            if wait:
+                await tell_failure(parent)
+            raise
+        started = entry.code not in parent.lifespan.failed_startups
         parent.process_metrics.record_startup(time.perf_counter() - began)
         try:
-            await parent.join()
-            ended = asyncio.create_task(member.connected.wait_closed())
-            stopped = asyncio.create_task(stop.wait())
-            await asyncio.wait({ended, stopped}, return_when=asyncio.FIRST_COMPLETED)
-            ended.cancel()
-            stopped.cancel()
+            if wait and not started:
+                await tell_failure(parent)
+                return 1
+            await parent.join(started)
+            if started:
+                health.serving()
+            await first_of(asyncio.create_task(member.connected.wait_closed()),
+                           asyncio.create_task(stop.wait()))
         finally:
+            health.leaving()
             await parent.removed()
-            await member.close()
+            await say_goodbye(member)
             await parent.lifespan.shutdown()
     finally:
-        await member.close()
+        await say_goodbye(member)
+        beating.cancel()
+    return 0
+
+
+async def first_of(*tasks: asyncio.Task[Any]) -> None:
+    """Wait until one of ``tasks`` ends, then cancel the others and wait for them."""
+    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    for task in tasks:
+        task.cancel()
+    await asyncio.wait(tasks)
+
+
+async def tell_failure(parent: RemoteParent) -> None:
+    """Tell the server that the application did not start, without waiting for it too long."""
+    with contextlib.suppress(TimeoutError, kbus.Error):
+        async with asyncio.timeout(ATTEMPT_TIMEOUT):
+            await parent.join(False)
+
+
+async def say_goodbye(member: kbus.Member) -> None:
+    """Close the connection, within ``GOODBYE_TIMEOUT`` seconds."""
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(GOODBYE_TIMEOUT):
+            await member.close()
 
 
 def main() -> None:
@@ -105,7 +160,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m kajenn.remote", description=__doc__)
     parser.add_argument("--path", action="append", default=[],
                         help="a folder that Python imports from; it can be repeated")
-    asyncio.run(serve(parser.parse_args().path))
+    parser.add_argument("--wait", action="store_true",
+                        help="wait for the server until it answers: for a process that a "
+                             "platform starts")
+    arguments = parser.parse_args()
+    sys.exit(asyncio.run(serve(arguments.path, arguments.wait)))
 
 
 if __name__ == "__main__":

@@ -137,11 +137,11 @@ class RemoteParent(KBusServiceMixin, AuthMixin, PluginMixin, TaskMixin, Applicat
 
     # ── what goes to the server ────────────────────────────────────────
 
-    async def join(self) -> None:
-        """Tell the server that the application started, with what it declares.
+    async def join(self, started: bool) -> None:
+        """Tell the server that the startup ended, with what the application declares.
 
-        ``started`` is false when ``on_startup`` raised. An application removed
-        during its startup does not join.
+        ``started`` is false when the application did not start. An application
+        removed during its startup does not join.
         """
         self._ready = True
         if self._removal is not None:
@@ -157,7 +157,7 @@ class RemoteParent(KBusServiceMixin, AuthMixin, PluginMixin, TaskMixin, Applicat
             "uses_session_websocket": getattr(app, "uses_session_websocket", False),
             "uses_spa_visits": getattr(app, "uses_spa_visits", False),
             "pid": os.getpid(),
-            "started": app.code not in self.lifespan.failed_startups})
+            "started": started})
 
     async def _ask_server(self, route: str, meta: dict[str, Any] | None = None,
                           payload: bytes = b"") -> kbus.Message:
