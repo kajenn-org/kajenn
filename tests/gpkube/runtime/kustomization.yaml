@@ -1,0 +1,18 @@
+# The server and the application of the trial. What uses this folder gives the
+# digest of the two images and the number of replicas.
+#
+# It needs, in the same namespace:
+#   ConfigMap kbus-authority      ca.pem, the authority of the server certificate
+#   Secret    server-certificate  tls.crt and tls.key, for the name "server"
+#   Secret    shop-credential     credential
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kajenn-flux-trial
+resources:
+  - server.yaml
+  - worker.yaml
+# The name has the hash of the content: a new recipe replaces the pod.
+configMapGenerator:
+  - name: server-recipe
+    files:
+      - recipe/config.py

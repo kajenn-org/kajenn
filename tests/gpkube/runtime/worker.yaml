@@ -1,0 +1,70 @@
+# The application of the trial. It has no Service: it calls the server.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+spec:
+  # One process serves an application. Recreate ends the old one first.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+      containers:
+        - name: shop
+          image: kajenn-trial-application
+          args: ["--wait"]
+          env:
+            - name: KAJENN_KBUS_PARENT
+              value: wss://shop@server:9443/kbus
+            - name: KAJENN_KBUS_OPTIONS
+              value: '{"cafile": "/certs/ca.pem"}'
+            - name: KAJENN_WORKER_CREDENTIAL_FILE
+              value: /secret/credential
+            - name: KAJENN_WORKER_PROBE_PORT
+              value: "8081"
+          # No startupProbe: the process can wait for its server without a limit.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8081
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8081
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          volumeMounts:
+            - name: authority
+              mountPath: /certs
+              readOnly: true
+            - name: credential
+              mountPath: /secret
+              readOnly: true
+      volumes:
+        - name: authority
+          configMap:
+            name: kbus-authority
+        - name: credential
+          secret:
+            secretName: shop-credential

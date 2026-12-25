@@ -1,0 +1,86 @@
+# The server of the trial. It has no Ingress, and it does not start the application.
+apiVersion: v1
+kind: Service
+metadata:
+  name: server
+spec:
+  selector:
+    app: server
+  ports:
+    - name: http
+      port: 8080
+    - name: kbus
+      port: 9443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: server
+  template:
+    metadata:
+      labels:
+        app: server
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: server
+          image: kajenn-trial-server
+          ports:
+            - containerPort: 8080
+            - containerPort: 9443
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
+            initialDelaySeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
+          volumeMounts:
+            - name: recipe
+              mountPath: /app
+            - name: certificate
+              mountPath: /certs
+              readOnly: true
+            # A folder, never a subPath: Kubernetes does not update a subPath
+            # when the Secret changes.
+            - name: credentials
+              mountPath: /secrets
+              readOnly: true
+      volumes:
+        - name: recipe
+          configMap:
+            name: server-recipe
+        - name: certificate
+          secret:
+            secretName: server-certificate
+        # One source for each application.
+        - name: credentials
+          projected:
+            sources:
+              - secret:
+                  name: shop-credential
+                  items:
+                    - key: credential
+                      path: shop

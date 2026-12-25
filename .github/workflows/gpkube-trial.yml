@@ -1,0 +1,159 @@
+name: gpkube trial
+
+# The images of the trial on gpkube (kajenn#198), and their tests on a kind
+# cluster. Each image is built one time. The tests pull it by digest from a
+# registry that lives in the job, and the job keeps the same file as an
+# artifact. This workflow publishes nothing and has no access to gpkube.
+"on":
+  push:
+    branches: ['exp/198-gpkube-trial']
+    paths:
+      - 'tests/gpkube/**'
+      - '.github/workflows/gpkube-trial.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpkube-trial
+  cancel-in-progress: true
+
+env:
+  # The kajenn of the trial: the merge of kajenn#200 in develop.
+  KAJENN_REVISION: b6b8f5e478bada524c2db0aab8254f07a90a48a3
+  KAJENN_KIND_CONTEXT: kind-kajenn
+  KAJENN_TRIAL_REGISTRY: localhost:5001
+  KAJENN_TRIAL_DIGESTS: ${{ github.workspace }}/out/digests.json
+
+jobs:
+  images:
+    name: Build the images and test them on kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Measure the disk
+        run: |
+          date +%s > "$RUNNER_TEMP/started"
+          nohup sh -c 'while :; do df --output=used -k / | tail -1; sleep 2; done' \
+            > "$RUNNER_TEMP/disk" 2>/dev/null &
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.KAJENN_REVISION }}
+          path: kajenn
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # The version has the commit: develop declares the version of the last release.
+      - name: Build the wheel
+        working-directory: kajenn
+        run: |
+          sed -i "s/^version = \"\(.*\)\"/version = \"\1+g${KAJENN_REVISION::7}\"/" pyproject.toml
+          grep '^version = ' pyproject.toml
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+          pip install "$(ls dist/*.whl)[dev]" pytest-xdist
+          mkdir ../out && cp dist/*.whl ../out/
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build each image one time
+        run: |
+          build() {  # <file> <image name> <options of the build>
+            file=$1 name=$2; shift 2
+            docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+              --label "org.opencontainers.image.revision=$KAJENN_REVISION" \
+              --metadata-file "$RUNNER_TEMP/$file.json" \
+              --output "type=oci,dest=out/$file.tar,name=$name" "$@"
+          }
+          build S1 kajenn-trial-server:S1 kajenn
+          for version in 1 2; do
+            build "W$version" "kajenn-trial-application:W$version" \
+              --build-arg "VERSION=$version" --build-context wheels=kajenn/dist \
+              tests/gpkube/application
+          done
+
+      # The copy must keep the manifest as it is: the trial promotes the files
+      # in the same way.
+      - name: Copy the images to the registry of the job
+        run: |
+          docker run --detach --name registry --publish 127.0.0.1:5001:5000 registry:2
+          skopeo --version
+          copy() {
+            skopeo copy --preserve-digests --dest-tls-verify=false \
+              --retry-times 5 "oci-archive:out/$1.tar" "docker://$KAJENN_TRIAL_REGISTRY/$2:$1"
+            built=$(jq --raw-output '."containerimage.digest"' "$RUNNER_TEMP/$1.json")
+            copied=$(skopeo inspect --tls-verify=false --format '{{.Digest}}' \
+              "docker://$KAJENN_TRIAL_REGISTRY/$2:$1")
+            echo "$1 built $built copied $copied"
+            test "$built" = "$copied"
+          }
+          copy S1 kajenn-trial-server
+          copy W1 kajenn-trial-application
+          copy W2 kajenn-trial-application
+          jq --null-input \
+            --slurpfile S1 "$RUNNER_TEMP/S1.json" --slurpfile W1 "$RUNNER_TEMP/W1.json" \
+            --slurpfile W2 "$RUNNER_TEMP/W2.json" \
+            '{S1: $S1, W1: $W1, W2: $W2} | map_values(.[0]."containerimage.digest")' \
+            | tee "$KAJENN_TRIAL_DIGESTS"
+          test "$(jq '[.[]] | unique | length' "$KAJENN_TRIAL_DIGESTS")" = 3
+
+      - name: Create the cluster
+        run: |
+          kind version
+          kind create cluster --name kajenn --wait 120s
+          folder=/etc/containerd/certs.d/$KAJENN_TRIAL_REGISTRY
+          for node in $(kind get nodes --name kajenn); do
+            docker exec "$node" mkdir -p "$folder"
+            echo '[host."http://registry:5000"]' \
+              | docker exec --interactive "$node" cp /dev/stdin "$folder/hosts.toml"
+          done
+          docker network connect kind registry
+
+      # Most of the time is a wait: the tests run together.
+      - name: Test the images in the cluster
+        run: |
+          set -o pipefail
+          pytest --no-cov -raP --numprocesses 5 tests/gpkube | tee out/tests.txt
+
+      - name: Write the report
+        run: |
+          {
+            echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "kajenn revision: $KAJENN_REVISION"
+            echo "trial revision: $GITHUB_SHA"
+            echo "seconds: $(( $(date +%s) - $(cat "$RUNNER_TEMP/started") ))"
+            sort -n "$RUNNER_TEMP/disk" | awk 'NR==1 {first=$1} {last=$1}
+              END {printf "disk peak: %.1f GiB more than at the start\n", (last-first)/1048576}'
+            echo; echo "── digests of the manifests"; jq . "$KAJENN_TRIAL_DIGESTS"
+            echo; echo "── SHA-256 of the files"; (cd out && sha256sum *.whl *.tar)
+            for image in kajenn-trial-server:S1 kajenn-trial-application:W1; do
+              name=$KAJENN_TRIAL_REGISTRY/$image
+              docker pull --quiet "$name"
+              echo; echo "── $image"
+              docker image inspect --format '{{.Os}}/{{.Architecture}}' "$name"
+              docker run --rm --entrypoint python "$name" --version
+              docker run --rm --entrypoint python "$name" -c \
+                'from kajenn.kbus_service import PROTOCOL; print("protocol", PROTOCOL)'
+              docker run --rm --entrypoint pip "$name" check
+              docker run --rm --entrypoint pip "$name" list --disable-pip-version-check
+              echo "not the latest release:"
+              docker run --rm --entrypoint pip "$name" list --outdated --disable-pip-version-check
+            done
+          } > out/report.txt
+          cat out/report.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpkube-trial-images
+          path: out/
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
