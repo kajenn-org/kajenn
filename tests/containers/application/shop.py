@@ -16,18 +16,23 @@
 from __future__ import annotations
 
 import os
+import socket
 import sys
 
 from genro_routes import route
 
 from kajenn import RoutedApplication, SpaApplicationBase
 
+#: A process that did not receive the configuration does not import this module.
+print("shop imported", flush=True)
+
 
 class Shop(RoutedApplication):
     @route()
     def state(self):
         return {"title": self.config("parameters.title"), "python": sys.version_info[:2],
-                "environment": sorted(os.environ), "home": os.environ["HOME"]}
+                "environment": sorted(os.environ), "home": os.environ["HOME"],
+                "host": socket.gethostname()}
 
     async def serve_websocket(self, scope, receive, send):
         await receive()

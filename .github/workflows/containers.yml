@@ -1,7 +1,7 @@
 name: Containers
 
 # A remote application in a container of its own, with another image than the
-# server. The two images are built from this checkout and never published.
+# server: started from what the server gives, or by a platform on its own. The two images are built from this checkout and never published.
 "on":
   pull_request:
     branches: [develop]

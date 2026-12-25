@@ -66,6 +66,9 @@ def until(condition: Callable[[], Any], seconds: float = 30) -> Any:
 class Site:
     """The containers of one test, on a network of their own."""
 
+    #: The folder of the recipe, mounted in the server container.
+    recipe = "server"
+
     def __init__(self, folder: Path) -> None:
         self.name = f"kajenn-{uuid4().hex[:8]}"
         self.folder = folder
@@ -88,12 +91,17 @@ class Site:
     def start_server(self) -> None:
         self.server = f"{self.name}-server"
         self.containers.append(self.server)
-        recipe = Path(__file__).parent / "server"
+        recipe = Path(__file__).parent / self.recipe
         docker("run", "--detach", "--name", self.server, "--network", self.name,
                "--network-alias", "server", "--publish", "127.0.0.1::8080",
                "--volume", f"{recipe}:/app:ro", "--volume", f"{self.certs}:/certs:ro",
-               "--volume", f"{self.exchange}:/exchange", str(SERVER_IMAGE))
+               "--volume", f"{self.exchange}:/exchange", *self.server_options, str(SERVER_IMAGE))
         self.server_answers()
+
+    @property
+    def server_options(self) -> list[str]:
+        """The other options of ``docker run`` for the server container."""
+        return []
 
     def server_answers(self) -> None:
         self.address = docker("port", self.server, "8080/tcp").splitlines()[0]
