@@ -238,9 +238,9 @@ The tests of 2026-12-25 on `develop` showed that each rule is broken today.
 - The process of an application accepts messages only from the server.
 - The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.
 - The session cookie of the server does not go to the process. A `Set-Cookie` of the process with the same name does not go to the browser.
-- The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its open streams.
-- The removal runs `on_remove` on the real application, one time. `on_shutdown` runs only when the server stops.
-- An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application.
+- The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its streams, also those that are not open yet.
+- The removal runs `on_remove` on the real application, one time. `on_shutdown` runs only when the server stops. The server tells the process the reason before it closes the connection.
+- An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application. If the answer is lost, the removal continues and the process does not restart.
 
 #### Command from one application to another
 
@@ -288,7 +288,7 @@ The new classes and the new command have no name. The owner gives the names.
    1. **The platform, from a declaration in Git** *(example in the full document)*
    2. **kajenn, with a command that each platform executes in its own way** *(example in the full document)*
 - **d-removal-lasts** `proposed` — How long does the removal of an application last?
-   1. **Until the server restarts, as today**: Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution.
+   1. **Until the server restarts, as today**: Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution. A restart of the container only does not bring the application back.
    2. **Also after the restart**: It needs a permanent register of the removals and a command to enable the application again.
 - **d-command-path** `decided` — Where are the commands to the platform?
    1. **In the section host of _server: /_server/host/** *(example in the full document)*

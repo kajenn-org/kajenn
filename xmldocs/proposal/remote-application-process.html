@@ -290,9 +290,9 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
         <li>The process of an application accepts messages only from the server.</li>
         <li>The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.</li>
         <li>The session cookie of the server does not go to the process. A <code>Set-Cookie</code> of the process with the same name does not go to the browser.</li>
-        <li>The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its open streams.</li>
-        <li>The removal runs <code>on_remove</code> on the real application, one time. <code>on_shutdown</code> runs only when the server stops.</li>
-        <li>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application.</li>
+        <li>The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its streams, also those that are not open yet.</li>
+        <li>The removal runs <code>on_remove</code> on the real application, one time. <code>on_shutdown</code> runs only when the server stops. The server tells the process the reason before it closes the connection.</li>
+        <li>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application. If the answer is lost, the removal continues and the process does not restart.</li>
       </ul>
     </section>
 
@@ -359,7 +359,7 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
       </li></ol></div>
 
     <div class="box decision decision-proposed" id="d-removal-lasts"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-removal-lasts</span></div><div class="question">How long does the removal of an application last?</div><ol class="options"><li id="d-removal-lasts-restart"><b>Until the server restarts, as today</b>
-        <p>Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution.</p>
+        <p>Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution. A restart of the container only does not bring the application back.</p>
       </li><li id="d-removal-lasts-stored"><b>Also after the restart</b>
         <p>It needs a permanent register of the removals and a command to enable the application again.</p>
       </li></ol></div>

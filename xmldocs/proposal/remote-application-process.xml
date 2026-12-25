@@ -211,9 +211,9 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
         <item>The process of an application accepts messages only from the server.</item>
         <item>The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.</item>
         <item>The session cookie of the server does not go to the process. A <c>Set-Cookie</c> of the process with the same name does not go to the browser.</item>
-        <item>The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its open streams.</item>
-        <item>The removal runs <c>on_remove</c> on the real application, one time. <c>on_shutdown</c> runs only when the server stops.</item>
-        <item>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application.</item>
+        <item>The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its streams, also those that are not open yet.</item>
+        <item>The removal runs <c>on_remove</c> on the real application, one time. <c>on_shutdown</c> runs only when the server stops. The server tells the process the reason before it closes the connection.</item>
+        <item>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application. If the answer is lost, the removal continues and the process does not restart.</item>
       </list>
     </section>
 
@@ -308,7 +308,7 @@ await self.server.kbus_call("/beta/total", {"order": 7})
     <decision id="d-removal-lasts" status="proposed">
       <question>How long does the removal of an application last?</question>
       <option id="d-removal-lasts-restart" title="Until the server restarts, as today">
-        <p>Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution.</p>
+        <p>Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution. A restart of the container only does not bring the application back.</p>
       </option>
       <option id="d-removal-lasts-stored" title="Also after the restart">
         <p>It needs a permanent register of the removals and a command to enable the application again.</p>
