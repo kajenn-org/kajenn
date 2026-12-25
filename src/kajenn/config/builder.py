@@ -49,9 +49,7 @@ from typing import Any
 
 from genro_bag import BagResolver
 from genro_builders.contrib.config import ConfigBuilder
-from genro_storage import StorageManager
 
-from ..server_app.server_app import ServerApplication
 from ..storage_mixin import DEFAULT_HOME_MOUNT, DEFAULT_SITE_MOUNT
 from .elements import AsgiServerGrammar
 
@@ -88,6 +86,8 @@ class AsgiConfigBuilder(ConfigBuilder, AsgiServerGrammar):
 
         def application(destination: Any, *args: Any, **kwargs: Any) -> Any:
             if kwargs.get("code") == "_server":
+                from ..server_app.server_app import ServerApplication
+
                 kwargs.setdefault("app_class", ServerApplication)
             return handler(destination, *args, **kwargs)
 
@@ -182,4 +182,6 @@ class BaseConfiguration(AsgiConfigBuilder):
 
     def storage_section(self, cfg: Any) -> None:
         """The ``storage`` section: genro-storage's mount point plus the key material."""
+        from genro_storage import StorageManager
+
         self.storage_mounts(cfg.storage(app=StorageManager, storage_key=self.storage_key))

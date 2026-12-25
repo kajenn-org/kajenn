@@ -59,8 +59,6 @@ from typing import Any
 import kbus
 from genro_builders.contrib.config import ConfigHandler
 
-from ..server_app.server_app import ServerApplication
-
 __all__ = ["ConfigError", "ConfigurationHandler"]
 
 #: The ``server.kbus`` attributes of a ``wss://`` dispatcher: its certificate and key,
@@ -240,10 +238,13 @@ class ConfigurationHandler(ConfigHandler):
         """
         kwargs = self.open_attrs(node)
         app_class = kwargs.pop("app_class")
-        if kwargs.get("code") == "_server" and not issubclass(app_class, ServerApplication):
-            raise ValueError(
-                f"application '_server' must be a ServerApplication, got {app_class.__name__}"
-            )
+        if kwargs.get("code") == "_server":
+            from ..server_app.server_app import ServerApplication
+
+            if not issubclass(app_class, ServerApplication):
+                raise ValueError(
+                    f"application '_server' must be a ServerApplication, got {app_class.__name__}"
+                )
         return app_class, kwargs
 
     def databases(self) -> list[dict[str, Any]]:

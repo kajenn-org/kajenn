@@ -55,10 +55,12 @@ A composition WITHOUT the mixin has NO ``storage`` attribute at all.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from genro_storage import StorageManager
 from genro_toolbox.smartasync import set_sync
+
+if TYPE_CHECKING:
+    from genro_storage import StorageManager
 
 __all__ = ["DEFAULT_HOME_MOUNT", "DEFAULT_SITE_MOUNT", "StorageMixin"]
 
@@ -103,6 +105,8 @@ class StorageMixin:
         built manager is not something a configuration can carry, so none is
         accepted here. An empty list means "the default layout".
         """
+        from genro_storage import StorageManager
+
         mounts = storage or self._default_mounts()
         built = StorageManager()
         built.configure(mounts, storage_key=storage_key)
