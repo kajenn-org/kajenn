@@ -68,8 +68,14 @@ class KBusServiceMixin:
         super().__init__(**kwargs)
         self._kbus_member: kbus.Member | None = None
 
-    def _serving_application(self, scope: Scope) -> tuple[ASGIApp, Scope]:
-        """The application that serves ``scope``, and the scope it receives."""
+    def _serving_application(
+        self, scope: Scope, own_path: str | None = None
+    ) -> tuple[ASGIApp, Scope]:
+        """The application that serves ``scope``, and the scope it receives.
+
+        ``own_path`` is the path that application receives, when the server
+        already chose it.
+        """
         raise NotImplementedError(f"{type(self).__name__} does not say who serves a scope")
 
     def _goes_to_parent(self, path: str) -> bool:
@@ -110,7 +116,11 @@ class KBusServiceMixin:
         any other status raises ``KBusCallError`` carrying the status and the
         body, hydrated when it is JSON and as text otherwise. In a role
         process, a call to the server that fails in transport raises
-        ``KBusCallError`` with status 503. ``timeout`` bounds the call in
+        ``KBusCallError`` with status 503. When the server answers that the
+        route is of the calling application itself, the call is served here,
+        at the path the server gives: it does not cross the bus again and does
+        not wait for a place among the requests that the server forwards.
+        ``timeout`` bounds the call in
         seconds: past it the call raises ``TimeoutError``.
         """
         message = self._kbus_message(path, data, auth, channel)
@@ -120,6 +130,8 @@ class KBusServiceMixin:
                     reply = await self.kbus_member.call(SERVER_MEMBER, message)
                 except kbus.Error as failure:
                     raise KBusCallError(path, error=str(failure), status=503) from failure
+                if "own_path" in reply.meta:
+                    reply = await self.serve_kbus_message(message, reply.meta["own_path"])
             else:
                 reply = await self.serve_kbus_message(message)
         status = reply.meta["status"]
@@ -154,8 +166,13 @@ class KBusServiceMixin:
             meta["channel"] = channel
         return kbus.Message(meta, to_tytx(data, "json").encode())
 
-    async def serve_kbus_message(self, message: kbus.Message) -> kbus.Message:
+    async def serve_kbus_message(
+        self, message: kbus.Message, own_path: str | None = None
+    ) -> kbus.Message:
         """Serve one message through the demux, as an http request.
+
+        With ``own_path`` the server already did the demux: the application of
+        this process serves the message at that path.
 
         The scope is a ``POST`` of
         ``meta["path"]`` with the TYTX json payload as body and the
@@ -193,7 +210,7 @@ class KBusServiceMixin:
         item = self.requests.register(scope)
         try:
             try:
-                app, sub_scope = self._serving_application(scope)
+                app, sub_scope = self._serving_application(scope, own_path)
                 result = await BufferedAsgiEndpoint(app).serve(sub_scope, message.payload)
                 status, body = result["status"], result["body"]
             except HTTPException as refused:

@@ -528,6 +528,9 @@ class KBusMixin(KBusServiceMixin):
         sent it. The answer says that the removal started: the removal is a
         task of its own, which goes on when the answer is lost.
 
+        A call to a route of the application that sent it is not served here:
+        the answer is ``meta={"own_path": <path>}`` and the process serves it.
+
         ``reply`` is ``None`` for a send: the message is served, nothing answers.
         """
         route, code = message.meta["route"], message.meta["from"]
@@ -554,7 +557,9 @@ class KBusMixin(KBusServiceMixin):
         elif route == "applications_broadcast":
             answer = await self._serve_broadcast(message)
         else:
-            answer = await self.serve_kbus_message(message)
+            own_path = None if reply is None else self._path_in_the_caller(message)
+            answer = (await self.serve_kbus_message(message) if own_path is None
+                      else kbus.Message({"own_path": own_path}))
         if reply is not None:
             await reply.send(answer)
 
@@ -594,7 +599,22 @@ class KBusMixin(KBusServiceMixin):
         return kbus.Message({}, to_tytx(
             {"answers": [list(answer) for answer in answers], "failures": failures}, "json").encode())
 
-    def _serving_application(self, scope: Scope) -> tuple[ASGIApp, Scope]:
+    def _path_in_the_caller(self, message: kbus.Message) -> str | None:
+        """The path a call has in the application that sent it, when the demux picks that one.
+
+        ``None`` when another application serves the call, or none does. The
+        caller then serves its own route: forwarded back, the call would wait
+        for one of the ``max_calls`` places that the requests waiting for its
+        answer hold.
+        """
+        path = message.meta["path"]
+        app, scope = self.demux({"type": "http", "path": path, "query_string": b""})
+        own_path: str = scope["path"]
+        return own_path if app is self.external_applications.get(message.meta["from"]) else None
+
+    def _serving_application(
+        self, scope: Scope, own_path: str | None = None  # noqa: ARG002
+    ) -> tuple[ASGIApp, Scope]:
         """What the demux of the server picks."""
         return self.demux(scope)
 

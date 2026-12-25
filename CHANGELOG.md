@@ -32,6 +32,11 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 - `server.kbus(external_address=...)` gives the address that a process in
   another container calls.
 
+### Fixed
+
+- A remote application on the site root can call its own routes with
+  `kbus_call` when all its `max_calls` slots are in use. The calls answered 503.
+
 ## [0.10.3] - 2026-12-13
 
 ### Breaking

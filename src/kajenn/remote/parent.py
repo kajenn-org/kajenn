@@ -178,10 +178,13 @@ class RemoteParent(KBusServiceMixin, AuthMixin, PluginMixin, TaskMixin, Applicat
         mount = self.application.mount
         return self.application.code if mount is None else mount
 
-    def _serving_application(self, scope: Scope) -> tuple[ASGIApp, Scope]:
-        """The application of this process, with its mount taken away from ``path``."""
-        remainder = scope["path"].lstrip("/").partition("/")[2]
-        return self.application, {**scope, "path": "/" + remainder}
+    def _serving_application(
+        self, scope: Scope, own_path: str | None = None
+    ) -> tuple[ASGIApp, Scope]:
+        """The application of this process, at ``own_path`` or at ``path`` without its mount."""
+        if own_path is None:
+            own_path = "/" + scope["path"].lstrip("/").partition("/")[2]
+        return self.application, {**scope, "path": own_path}
 
     async def application_failed(self, app: BaseApplication) -> None:  # noqa: ARG002
         """Ask the server to remove this application, which gives up.

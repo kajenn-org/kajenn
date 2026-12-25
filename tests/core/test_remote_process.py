@@ -139,6 +139,39 @@ class Shop(RoutedApplication):
                                            {"n": 4})
 
     @route()
+    async def together(self, parties, path):
+        gate = self.__dict__.setdefault("gate", asyncio.Barrier(int(parties)))
+        await gate.wait()
+        return await self.server.kbus_call(path, {"n": 4})
+
+    @route()
+    async def status_of(self, path, timeout=None):
+        try:
+            await self.server.kbus_call(path, {"n": 4}, timeout=timeout and float(timeout))
+        except KBusCallError as failed:
+            return failed.status
+        except TimeoutError:
+            return "timeout"
+        return 200
+
+    @route()
+    async def slow(self, n=None):
+        await asyncio.sleep(30)
+
+    @route()
+    def in_flight(self):
+        return self.server.requests.in_flight
+
+    @route()
+    async def post_own(self, path):
+        await self.server.kbus_post(path, {"n": 4})
+
+    @route()
+    def count(self, n=None):
+        self.counted = getattr(self, "counted", 0) + (1 if n else 0)
+        return self.counted
+
+    @route()
     def services(self):
         async def on_loop():
             return "loop"
@@ -275,13 +308,73 @@ async def test_the_request_is_the_one_seen_in_process(tmp_path, mount):
         return [first.json, (await encoded.done()).json, well_known.json,
                 (await ask(server, f"{prefix}/own_route")).json]
 
-    # One call at a time is enough: an own route does not travel to the server. The
-    # application on the site root is the exception, because the server decides its paths.
-    spawned = f"{SPAWNED}, max_calls=1" if mount else SPAWNED
+    # One request at a time is enough: a call to an own route takes no other place.
+    spawned = f"{SPAWNED}, max_calls=1"
     first, _, well_known, own = await in_both(tmp_path, scenario, mount=mount, spawned=spawned)
     assert (first["path"], first["raw_path"]) == ("/seen", f"{prefix}/seen")
     assert (well_known["path"], well_known["raw_path"]) == ("/seen", "/.well-known/shop")
     assert own == 8
+
+
+@pytest.mark.parametrize("mount", ["store", ""])
+async def test_own_calls_do_not_wait_for_the_requests_that_make_them(tmp_path, mount):
+    # As many requests as max_calls allows: each one makes its call when all are inside.
+    prefix = f"/{mount}" if mount else ""
+    paths = [f"{prefix}/double", "/.well-known/shop", "/local/ping"]
+
+    async def scenario(server):
+        answers = []
+        for path in paths:
+            query = f"parties=16&path={path}".encode()
+            together = await asyncio.wait_for(asyncio.gather(*(
+                ask(server, f"{prefix}/together", query=query) for _ in range(16))), 40)
+            assert {answer.status for answer in together} == {200}
+            assert len({answer.body for answer in together}) == 1
+            answers.append(together[0].body)
+        return answers
+
+    double, well_known, other = await in_both(
+        tmp_path, scenario, mount=mount, spawned='spawner="subprocess", request_timeout=20')
+    assert (double, other) == (b"8", b"pong")
+    seen = json.loads(well_known)
+    assert (seen["path"], seen["raw_path"]) == ("/seen", "/.well-known/shop")
+
+
+async def test_the_server_decides_who_serves_a_call_of_the_root(tmp_path):
+    async def status(server, path, **options):
+        query = "&".join(f"{k}={v}" for k, v in {"path": path, **options}.items())
+        return (await ask(server, "/status_of", query=query.encode())).json
+
+    async def scenario(server):
+        found = {path: await status(server, path) for path in (
+            "/double", "/nowhere", "/.hidden", "/local/ping", "/local/nowhere")}
+        server.disable_application("local")
+        found["disabled"] = await status(server, "/local/ping")
+        found["timeout"] = await ask(
+            server, "/status_of", query=b"path=/slow&timeout=0.2")
+        found["timeout"] = found["timeout"].body
+        await until(lambda: only_this_request(server))
+        return found
+
+    async def only_this_request(server):
+        return (await ask(server, "/in_flight")).json == 1
+
+    assert await in_both(tmp_path, scenario, mount="") == {
+        "/double": 200, "/nowhere": 404, "/.hidden": 404, "/local/ping": 200,
+        "/local/nowhere": 404, "disabled": 503, "timeout": b"timeout"}
+
+
+async def test_a_post_of_the_root_to_itself_arrives_once(tmp_path):
+    async with running(site(tmp_path, f"{SPAWNED}, max_calls=1", mount=""), wait=False) as server:
+        await ready(server)
+        assert (await ask(server, "/post_own", query=b"path=/count")).status == 200
+
+        async def counted():
+            return (await ask(server, "/count")).json == 1
+
+        await until(counted)
+        await asyncio.sleep(0.2)
+        assert await counted()
 
 
 async def test_an_attribute_that_looks_like_a_resolver_does_not_stop_the_server(tmp_path):

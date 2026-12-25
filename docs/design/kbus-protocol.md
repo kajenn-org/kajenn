@@ -146,6 +146,18 @@ A mounted route receives the identity that the process declares, without the
 tags `SERVER_ADMIN` and `AUTH_ADMIN`. Thus no process can use a management
 route.
 
+A `kbus_call` to a path under the mount of the application itself does not
+leave the process. For any other path the server decides who answers. When it
+is the application that asks, for example an application on the site root, the
+server answers `meta = {"own_path": <path>}` and serves nothing. The process
+then serves the call itself at that path. Thus an own call never waits for one
+of the `max_calls` slots that the requests in progress hold. A `kbus_post` has
+no answer: the server forwards it as a request.
+
+A chain through another application does use a second slot: when each request of
+`alfa` calls `beta`, and `beta` calls `alfa`, all the slots of `alfa` can be in
+use. The calls then answer 503 after `request_timeout`.
+
 ## Removal
 
 `/_server/applications/remove` and `server.application_failed(app)` remove an
