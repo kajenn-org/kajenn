@@ -285,13 +285,14 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
     </section>
 
     <section class="section"><h3>Border between the server and the process</h3>
-      <p>The tests of 2026-12-25 on <code>develop</code> showed that the first four rules are broken today. The removal of a remote application by itself also does not end.</p>
+      <p>The tests of 2026-12-25 on <code>develop</code> showed that each rule is broken today.</p>
       <ul>
         <li>The process of an application accepts messages only from the server.</li>
         <li>The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.</li>
         <li>The session cookie of the server does not go to the process. A <code>Set-Cookie</code> of the process with the same name does not go to the browser.</li>
-        <li>The removal of an application cancels its kbus credential.</li>
-        <li>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender.</li>
+        <li>The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its open streams.</li>
+        <li>The removal runs <code>on_remove</code> on the real application, one time. <code>on_shutdown</code> runs only when the server stops.</li>
+        <li>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application.</li>
       </ul>
     </section>
 
@@ -342,20 +343,25 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
 
     <div class="box decision decision-decided" id="d-image"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-image</span></div><div class="question">Is a different image for an application part of this design?</div><ol class="options"><li id="d-image-now" class="chosen"><b>Yes: the process is designed for it from the start</b></li><li id="d-image-later"><b>No: separate work after the light process</b></li></ol><div class="choice"><b>Choice: Yes: the process is designed for it from the start</b><span class="muted"> (GP, 2026-12-25)</span><div>If not, the solution risks an immediate change.</div></div></div>
 
-    <div class="box decision decision-proposed" id="d-container-start"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-container-start</span></div><div class="question">Who asks the platform to start the container of an application?</div><ol class="options"><li id="d-container-start-kajenn"><b>kajenn, with a command that each platform executes in its own way</b>
+    <div class="box decision decision-proposed" id="d-container-owner"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-container-owner</span></div><div class="question">Who keeps the container of an application in execution: first start, restart and replacement?</div><ol class="options"><li id="d-container-owner-outside"><b>The platform, from a declaration in Git</b>
+        <ul>
+          <li>Proposed for the first use. The server waits for the connection and needs no permission on the platform.</li>
+          <li>The credential is stable and comes from the configuration.</li>
+          <li>The server refuses the commands to start and stop that container. The list gives the state of its connection.</li>
+          <li>A trial with two pods already works in this way, with the process of today.</li>
+        </ul>
+      </li><li id="d-container-owner-kajenn"><b>kajenn, with a command that each platform executes in its own way</b>
         <ul>
           <li>Direction given by the owner on 2026-12-25. The image is in the recipe, in one place.</li>
           <li>An application can be added to a running server.</li>
-          <li>The server needs the permission to create containers. This permission must be limited to its own applications.</li>
+          <li>The code for that platform is necessary first. The server needs the permission to create containers, limited to its own applications.</li>
         </ul>
-      </li><li id="d-container-start-platform"><b>A person, in the files of the platform</b>
-        <p>The server needs no permission on the platform. The application is declared in two places, and the credential must be stable and known to both.</p>
       </li></ol></div>
 
-    <div class="box decision decision-open" id="d-first-container"><div class="box-head"><span class="tag tag-open">open</span><span class="muted">d-first-container</span></div><div class="question">Who starts the first container of an application?</div><ol class="options"><li id="d-first-container-outside"><b>The platform, from a declaration in Git</b>
-        <p>Proposed for the first use. The server waits for the connection and needs no permission on the platform. The credential is stable and comes from the configuration. A trial with two pods already works in this way, with the process of today.</p>
-      </li><li id="d-first-container-kajenn"><b>kajenn, with /_server/host/</b>
-        <p>It needs the code for that platform first. It stays the way for the applications added to a running server.</p>
+    <div class="box decision decision-proposed" id="d-removal-lasts"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-removal-lasts</span></div><div class="question">How long does the removal of an application last?</div><ol class="options"><li id="d-removal-lasts-restart"><b>Until the server restarts, as today</b>
+        <p>Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution.</p>
+      </li><li id="d-removal-lasts-stored"><b>Also after the restart</b>
+        <p>It needs a permanent register of the removals and a command to enable the application again.</p>
       </li></ol></div>
 
     <div class="box decision decision-decided" id="d-command-path"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-command-path</span></div><div class="question">Where are the commands to the platform?</div><ol class="options"><li id="d-command-path-server" class="chosen"><b>In the section host of _server: /_server/host/</b>

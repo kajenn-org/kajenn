@@ -233,13 +233,14 @@ Tested on 2026-12-25 in one process: the configuration, sent as tags, attributes
 
 #### Border between the server and the process
 
-The tests of 2026-12-25 on `develop` showed that the first four rules are broken today. The removal of a remote application by itself also does not end.
+The tests of 2026-12-25 on `develop` showed that each rule is broken today.
 
 - The process of an application accepts messages only from the server.
 - The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.
 - The session cookie of the server does not go to the process. A `Set-Cookie` of the process with the same name does not go to the browser.
-- The removal of an application cancels its kbus credential.
-- An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender.
+- The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its open streams.
+- The removal runs `on_remove` on the real application, one time. `on_shutdown` runs only when the server stops.
+- An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application.
 
 #### Command from one application to another
 
@@ -283,12 +284,12 @@ The new classes and the new command have no name. The owner gives the names.
    1. **Yes: the process is designed for it from the start**
    2. **No: separate work after the light process**
    → Choice: **Yes: the process is designed for it from the start** (GP, 2026-12-25) — If not, the solution risks an immediate change.
-- **d-container-start** `proposed` — Who asks the platform to start the container of an application?
-   1. **kajenn, with a command that each platform executes in its own way** *(example in the full document)*
-   2. **A person, in the files of the platform**: The server needs no permission on the platform. The application is declared in two places, and the credential must be stable and known to both.
-- **d-first-container** `open` — Who starts the first container of an application?
-   1. **The platform, from a declaration in Git**: Proposed for the first use. The server waits for the connection and needs no permission on the platform. The credential is stable and comes from the configuration. A trial with two pods already works in this way, with the process of today.
-   2. **kajenn, with /_server/host/**: It needs the code for that platform first. It stays the way for the applications added to a running server.
+- **d-container-owner** `proposed` — Who keeps the container of an application in execution: first start, restart and replacement?
+   1. **The platform, from a declaration in Git** *(example in the full document)*
+   2. **kajenn, with a command that each platform executes in its own way** *(example in the full document)*
+- **d-removal-lasts** `proposed` — How long does the removal of an application last?
+   1. **Until the server restarts, as today**: Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution.
+   2. **Also after the restart**: It needs a permanent register of the removals and a command to enable the application again.
 - **d-command-path** `decided` — Where are the commands to the platform?
    1. **In the section host of _server: /_server/host/** *(example in the full document)*
    2. **In a separate application, _host** *(example in the full document)*

@@ -206,13 +206,14 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
     </section>
 
     <section title="Border between the server and the process">
-      <p>The tests of 2026-12-25 on <c>develop</c> showed that the first four rules are broken today. The removal of a remote application by itself also does not end.</p>
+      <p>The tests of 2026-12-25 on <c>develop</c> showed that each rule is broken today.</p>
       <list>
         <item>The process of an application accepts messages only from the server.</item>
         <item>The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.</item>
         <item>The session cookie of the server does not go to the process. A <c>Set-Cookie</c> of the process with the same name does not go to the browser.</item>
-        <item>The removal of an application cancels its kbus credential.</item>
-        <item>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender.</item>
+        <item>The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its open streams.</item>
+        <item>The removal runs <c>on_remove</c> on the real application, one time. <c>on_shutdown</c> runs only when the server stops.</item>
+        <item>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application.</item>
       </list>
     </section>
 
@@ -285,27 +286,32 @@ await self.server.kbus_call("/beta/total", {"order": 7})
       <choice option="d-image-now" by="GP" date="2026-12-25">If not, the solution risks an immediate change.</choice>
     </decision>
 
-    <decision id="d-container-start" status="proposed">
-      <question>Who asks the platform to start the container of an application?</question>
-      <option id="d-container-start-kajenn" title="kajenn, with a command that each platform executes in its own way">
+    <decision id="d-container-owner" status="proposed">
+      <question>Who keeps the container of an application in execution: first start, restart and replacement?</question>
+      <option id="d-container-owner-outside" title="The platform, from a declaration in Git">
+        <list>
+          <item>Proposed for the first use. The server waits for the connection and needs no permission on the platform.</item>
+          <item>The credential is stable and comes from the configuration.</item>
+          <item>The server refuses the commands to start and stop that container. The list gives the state of its connection.</item>
+          <item>A trial with two pods already works in this way, with the process of today.</item>
+        </list>
+      </option>
+      <option id="d-container-owner-kajenn" title="kajenn, with a command that each platform executes in its own way">
         <list>
           <item>Direction given by the owner on 2026-12-25. The image is in the recipe, in one place.</item>
           <item>An application can be added to a running server.</item>
-          <item>The server needs the permission to create containers. This permission must be limited to its own applications.</item>
+          <item>The code for that platform is necessary first. The server needs the permission to create containers, limited to its own applications.</item>
         </list>
-      </option>
-      <option id="d-container-start-platform" title="A person, in the files of the platform">
-        <p>The server needs no permission on the platform. The application is declared in two places, and the credential must be stable and known to both.</p>
       </option>
     </decision>
 
-    <decision id="d-first-container" status="open">
-      <question>Who starts the first container of an application?</question>
-      <option id="d-first-container-outside" title="The platform, from a declaration in Git">
-        <p>Proposed for the first use. The server waits for the connection and needs no permission on the platform. The credential is stable and comes from the configuration. A trial with two pods already works in this way, with the process of today.</p>
+    <decision id="d-removal-lasts" status="proposed">
+      <question>How long does the removal of an application last?</question>
+      <option id="d-removal-lasts-restart" title="Until the server restarts, as today">
+        <p>Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution.</p>
       </option>
-      <option id="d-first-container-kajenn" title="kajenn, with /_server/host/">
-        <p>It needs the code for that platform first. It stays the way for the applications added to a running server.</p>
+      <option id="d-removal-lasts-stored" title="Also after the restart">
+        <p>It needs a permanent register of the removals and a command to enable the application again.</p>
       </option>
     </decision>
 
