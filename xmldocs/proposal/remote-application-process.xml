@@ -386,7 +386,7 @@ await self.server.kbus_call("/beta/total", {"order": 7})
       <choice option="d-environment-declared" by="GP" date="2026-12-25"/>
     </decision>
 
-    <decision id="d-shared-sections" status="open">
+    <decision id="d-shared-sections" status="decided">
       <question>Which values of the shared sections does an application receive? Today it receives the key of the storage and the address of each database of the server, also when it does not use them.</question>
       <option id="d-shared-sections-all" title="All of them, complete">
         <p>The value of <c>spawner</c> is sufficient. A literal secret or a default value in <c>storage</c> or <c>databases</c> reaches each remote application.</p>
@@ -394,6 +394,7 @@ await self.server.kbus_call("/beta/total", {"order": 7})
       <option id="d-shared-sections-named" title="Only the ones that the recipe names for that application">
         <p>A secret reaches only the application that needs it. The recipe must name them for each remote application that uses them.</p>
       </option>
+      <choice option="d-shared-sections-all" by="GP" date="2026-12-25"/>
     </decision>
 
     <decision id="d-foreign-applications" status="open">

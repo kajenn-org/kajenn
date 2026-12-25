@@ -315,9 +315,10 @@ The new classes and the new command have no name. The owner gives the names.
    1. **The variables of the system, the variables that its configuration reads, and the names listed in the recipe**: The list is for the code and the libraries that read `os.environ`. The word in the recipe has no name.
    2. **All of them, as today**: Nothing breaks. The application can read the secrets of the server.
    → Choice: **The variables of the system, the variables that its configuration reads, and the names listed in the recipe** (GP, 2026-12-25)
-- **d-shared-sections** `open` — Which values of the shared sections does an application receive? Today it receives the key of the storage and the address of each database of the server, also when it does not use them.
+- **d-shared-sections** `decided` — Which values of the shared sections does an application receive? Today it receives the key of the storage and the address of each database of the server, also when it does not use them.
    1. **All of them, complete**: The value of `spawner` is sufficient. A literal secret or a default value in `storage` or `databases` reaches each remote application.
    2. **Only the ones that the recipe names for that application**: A secret reaches only the application that needs it. The recipe must name them for each remote application that uses them.
+   → Choice: **All of them, complete** (GP, 2026-12-25)
 - **d-foreign-applications** `open` — Applications not written with kajenn (WSGI, or ASGI such as Django) do not use `self.server`. Do they get a process with kbus only?
    1. **Yes, as separate work after this proposal**: Proposed. The part that receives the requests from kbus is separate from the fake parent, thus it can be used again.
    2. **No**
