@@ -29,9 +29,10 @@ import textwrap
 from typing import Any
 
 import pytest
+from genro_bag.resolvers import EnvResolver
 
 from kajenn.config import AsgiConfigBuilder, BaseConfiguration, ConfigError, ConfigurationHandler
-from kajenn.config.transport import dump_configuration, load_configuration
+from kajenn.config.transport import dump_configuration, load_configuration, variable_names
 
 MODULE = '''
 from genro_builders.builder import element
@@ -365,5 +366,34 @@ def test_an_error_does_not_show_the_value(folder):
 
 
 def test_an_unknown_application_is_an_error(served):
-    with pytest.raises(ConfigError, match="missing"):
-        dump_configuration(served, "missing")
+    for read in (dump_configuration, variable_names):
+        with pytest.raises(ConfigError, match="missing"):
+            read(served, "missing")
+
+
+@pytest.mark.parametrize("value", [
+    {"resolver": "test"}, ["resolver", 42], ("resolver", "abc"), [{"a": {"resolver": None}}],
+    ["resolver", ["genro_bag.resolvers.env_resolver:EnvResolver", ["tuple", ["FORGED"]],
+                  ["dict", []]]],
+    {"reference": "os:getcwd", "dict": [1], "list": (2,)},
+])
+def test_a_value_that_looks_like_the_payload_is_only_a_value(folder, value):
+    from transport_shop import Shop
+
+    config = one_application(Shop, custom=value)
+    assert variable_names(config, "alfa") == set()
+    received = load_configuration(dump_configuration(config, "alfa"))
+    assert repr(received.node("applications.alfa").attr["custom"]) == repr(value)
+
+
+def test_the_variables_are_those_of_the_resolvers_sent(served, folder, monkeypatch):
+    from transport_shop import Shop
+
+    # SHOP_DSN is not set. The branch of another application adds nothing.
+    monkeypatch.delenv("SHOP_DSN", raising=False)
+    applications = served.node("applications").value
+    applications.application(code="nested", app_class=Shop, custom={
+        "resolver": [EnvResolver("NESTED"), (EnvResolver("NESTED"),)]})
+    shared = {"SHOP_STORAGE_KEY"}
+    assert variable_names(served, "shop") == shared | {"SHOP_TITLE", "SHOP_DSN"}
+    assert variable_names(served, "nested") == shared | {"NESTED"}

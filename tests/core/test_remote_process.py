@@ -38,6 +38,7 @@ from typing import Any
 import kbus
 import pytest
 import trustme
+from genro_bag.resolvers import EnvResolver
 
 from kajenn import AsgiServer
 from kajenn.spawner import SPAWNERS, SubprocessSpawner
@@ -283,6 +284,20 @@ async def test_the_request_is_the_one_seen_in_process(tmp_path, mount):
     assert own == 8
 
 
+async def test_an_attribute_that_looks_like_a_resolver_does_not_stop_the_server(tmp_path):
+    custom = f'{SPAWNED}, custom={{"resolver": "test"}}'
+    path = tmp_path / "config.py"
+    write_site(path, RECIPE.replace("STARTUP_DELAY", "0").replace("DECLARATION", f'mount="store", {custom}')
+               .replace("def __init__(self, **kwargs):\n        super().__init__(**kwargs)\n        self.route",
+                        "def __init__(self, custom, **kwargs):\n        super().__init__(**kwargs)\n"
+                        "        self.custom = custom\n        self.route")
+               .replace("return self.greeting", "return self.custom"))
+    async with asyncio.timeout(30), running(str(path), wait=False) as server:
+        await ready(server)
+        assert (await ask(server, "/store/greeted")).json == {"resolver": "test"}
+        assert (await ask(server, "/local/ping")).body == b"pong"
+
+
 async def test_the_services_of_the_server(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
@@ -410,14 +425,17 @@ async def test_a_class_of_the_recipe_leaves_only_its_application_down(tmp_path, 
     assert "'shop' stays disabled" in caplog.text and "(module 'config')" in caplog.text
 
 
-async def test_a_new_process_receives_the_live_configuration(tmp_path):
+async def test_a_new_process_receives_the_live_configuration(tmp_path, monkeypatch):
     async with running(site(tmp_path), wait=False) as server:
         await ready(server)
-        server.config.node("applications.shop.parameters").attr["title"] = "changed"
+        monkeypatch.setenv("NEW_TITLE", "changed")
+        server.config.node("applications.shop.parameters").attr["title"] = EnvResolver("NEW_TITLE")
         first = server.kbus_pids["shop"]
         os.kill(first, signal.SIGKILL)
         await until(lambda: server.kbus_pids.get("shop") not in (None, first))
-        assert (await ask(server, "/store/state")).json["title"] == "changed"
+        state = (await ask(server, "/store/state")).json
+        assert state["title"] == "changed"
+        assert "SHOP_TITLE" not in state["environment"]
 
 
 async def test_an_application_added_to_the_running_server_is_not_in_the_recipe(tmp_path):

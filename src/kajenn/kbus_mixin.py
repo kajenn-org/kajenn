@@ -411,8 +411,8 @@ class KBusMixin(KBusServiceMixin):
 
         Read from the live configuration, at the start and at every relaunch.
         """
-        payload = dump_configuration(self.config, app.code)
-        names = {*KAJENN_VARIABLES, *variable_names(payload), *app.environment_names}
+        names = {*KAJENN_VARIABLES, *variable_names(self.config, app.code),
+                 *app.environment_names}
         environment = {name: os.environ[name] for name in names if name in os.environ}
         environment[OPTIONS_VARIABLE] = json.dumps({
             "limits": dataclasses.asdict(self.kbus_options.get("limits") or kbus.Limits()),

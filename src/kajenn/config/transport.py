@@ -30,7 +30,8 @@ The payload holds:
 - the ``cache_ttl`` of ``_auth``, apart from the tree.
 
 A resolver travels as a resolver: it reads the environment of the process that
-receives it, and the payload does not hold its value. A class or a function
+receives it, and the payload does not hold its value. ``variable_names`` gives
+the variables that these resolvers read. A class or a function
 travels as ``module:name``, thus the other process must be able to import it. A
 class written in ``config.py`` is a ``ConfigError`` that names it, and so is a
 value of a type that the payload cannot hold. A class that the recipe wrote as
@@ -95,28 +96,18 @@ def dump_configuration(config: ConfigurationHandler, code: str) -> bytes:
     recipe on the disk is not read again. An unknown ``code``, and a value that
     cannot travel, are a ``ConfigError``.
     """
-    application = config.node(f"applications.{code}")
-    if application is None:
-        raise ConfigError(f"application {code!r} is not in the configuration")
-    sections = []
-    for name in SECTIONS:
-        node = config.node(name)
-        if node is not None:
-            sections.append(_describe(node, name))
-    server = config.node("server")
-    if server is not None:
-        attributes = {name: value for name, value in server.attr.items() if name not in SERVER_ONLY}
-        tasks = config.node("server.tasks")
-        sections.append(_element("server", "server", attributes, [
-            _describe(node, "server.tasks") for node in (tasks,) if node is not None]))
-    sections.append(_element("applications", "applications", {}, [
-        _describe(application, f"applications.{code}")]))
-    auth = config.node("applications._auth")
-    ttl = None if auth is None else auth.attr.get("cache_ttl")
-    return json.dumps({
-        "sections": sections,
-        "credential_cache_ttl": _encode(ttl, "applications._auth.cache_ttl"),
-    }).encode()
+    return json.dumps(_Encoder().configuration(config, code)).encode()
+
+
+def variable_names(config: ConfigurationHandler, code: str) -> set[str]:
+    """The environment variables that the application ``code`` reads in its configuration.
+
+    They are those of each ``EnvResolver`` that ``dump_configuration`` sends. No
+    resolver is called. The errors are those of ``dump_configuration``.
+    """
+    encoder = _Encoder()
+    encoder.configuration(config, code)
+    return encoder.variables
 
 
 def load_configuration(payload: bytes) -> ReceivedConfiguration:
@@ -124,26 +115,6 @@ def load_configuration(payload: bytes) -> ReceivedConfiguration:
     received = json.loads(payload)
     return ReceivedConfiguration(
         received["sections"], _decode(received["credential_cache_ttl"]))
-
-
-def variable_names(payload: bytes) -> set[str]:
-    """The environment variables that the ``EnvResolver`` of ``payload`` read."""
-    names: set[str] = set()
-
-    def visit(value: Any) -> None:
-        if isinstance(value, dict):
-            for item in value.values():
-                visit(item)
-        elif isinstance(value, list):
-            if len(value) == 2 and value[0] == "resolver":
-                resolver = _decode(value)
-                if isinstance(resolver, EnvResolver):
-                    names.add(resolver.var_name)
-            for item in value:
-                visit(item)
-
-    visit(json.loads(payload))
-    return names
 
 
 class ReceivedConfiguration(ConfigurationHandler):
@@ -201,47 +172,87 @@ def _write(parent: Any, element: dict[str, Any]) -> None:
         _write(made, child)
 
 
-def _describe(node: Any, path: str) -> dict[str, Any]:
-    """One element with its children, ready for JSON."""
-    children = [_describe(child, f"{path}.{child.label}") for child in node.value or ()]
-    return _element(node.node_tag, path, node.attr, children)
+class _Encoder:
+    """Writes the configuration of one application for JSON.
 
+    ``variables`` collects the variable of each ``EnvResolver`` where the value
+    is still an object: in the JSON a text of the recipe can look like a resolver.
+    """
 
-def _element(tag: str, path: str, attributes: dict[str, Any],
-             children: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The JSON form of an element. ``_meta`` belongs to the grammar, which writes it again."""
-    encoded = {name: _encode(ClassName(value) if name == "handler_class" and isinstance(value, str)
-                             else value, f"{path}.{name}")
-               for name, value in attributes.items() if name != "_meta"}
-    return {"tag": tag, "attributes": encoded, "children": children or []}
+    def __init__(self) -> None:
+        self.variables: set[str] = set()
 
+    def configuration(self, config: ConfigurationHandler, code: str) -> dict[str, Any]:
+        """The payload of the application ``code``, ready for JSON."""
+        application = config.node(f"applications.{code}")
+        if application is None:
+            raise ConfigError(f"application {code!r} is not in the configuration")
+        sections = []
+        for name in SECTIONS:
+            node = config.node(name)
+            if node is not None:
+                sections.append(self.describe(node, name))
+        server = config.node("server")
+        if server is not None:
+            attributes = {
+                name: value for name, value in server.attr.items() if name not in SERVER_ONLY}
+            tasks = config.node("server.tasks")
+            sections.append(self.element("server", "server", attributes, [
+                self.describe(node, "server.tasks") for node in (tasks,) if node is not None]))
+        sections.append(self.element("applications", "applications", {}, [
+            self.describe(application, f"applications.{code}")]))
+        auth = config.node("applications._auth")
+        ttl = None if auth is None else auth.attr.get("cache_ttl")
+        return {
+            "sections": sections,
+            "credential_cache_ttl": self.encode(ttl, "applications._auth.cache_ttl"),
+        }
 
-def _encode(value: Any, path: str) -> Any:
-    """``value`` for JSON: plain values as they are, the others as ``[type, content]``."""
-    kind = type(value)
-    if kind in PLAIN:
-        return value
-    if kind is ClassName:
-        return ["reference", str(value)]
-    if kind in AS_TEXT:
-        return [kind.__name__, AS_TEXT[kind][0](value)]
-    if kind in (list, tuple):
-        return [kind.__name__, [_encode(item, path) for item in value]]
-    if kind is dict:
-        return ["dict", [[_encode(name, path), _encode(item, path)]
-                         for name, item in value.items()]]
-    if isinstance(value, BagResolver):
-        described = value.serialize()
-        return ["resolver", [_reference(kind, path), _encode(described["args"], path),
-                             _encode(described["kwargs"], path)]]
-    if isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType)):
-        return ["reference", _reference(value, path)]
-    raise ConfigError(
-        f"{path}: a {kind.__name__} cannot be sent to the process of the application")
+    def describe(self, node: Any, path: str) -> dict[str, Any]:
+        """One element with its children, ready for JSON."""
+        children = [self.describe(child, f"{path}.{child.label}") for child in node.value or ()]
+        return self.element(node.node_tag, path, node.attr, children)
+
+    def element(self, tag: str, path: str, attributes: dict[str, Any],
+                children: list[dict[str, Any]]) -> dict[str, Any]:
+        """The JSON form of an element. ``_meta`` belongs to the grammar, which writes it again."""
+        encoded = {}
+        for name, value in attributes.items():
+            if name == "_meta":
+                continue
+            if name == "handler_class" and isinstance(value, str):
+                value = ClassName(value)
+            encoded[name] = self.encode(value, f"{path}.{name}")
+        return {"tag": tag, "attributes": encoded, "children": children}
+
+    def encode(self, value: Any, path: str) -> Any:
+        """``value`` for JSON: plain values as they are, the others as ``[type, content]``."""
+        kind = type(value)
+        if kind in PLAIN:
+            return value
+        if kind is ClassName:
+            return ["reference", str(value)]
+        if kind in AS_TEXT:
+            return [kind.__name__, AS_TEXT[kind][0](value)]
+        if kind in (list, tuple):
+            return [kind.__name__, [self.encode(item, path) for item in value]]
+        if kind is dict:
+            return ["dict", [[self.encode(name, path), self.encode(item, path)]
+                             for name, item in value.items()]]
+        if isinstance(value, BagResolver):
+            if isinstance(value, EnvResolver):
+                self.variables.add(value.var_name)
+            described = value.serialize()
+            return ["resolver", [_reference(kind, path), self.encode(described["args"], path),
+                                 self.encode(described["kwargs"], path)]]
+        if isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType)):
+            return ["reference", _reference(value, path)]
+        raise ConfigError(
+            f"{path}: a {kind.__name__} cannot be sent to the process of the application")
 
 
 def _decode(value: Any) -> Any:
-    """The value that ``_encode`` wrote."""
+    """The value that ``_Encoder.encode`` wrote."""
     if not isinstance(value, list):
         return value
     kind, content = value
