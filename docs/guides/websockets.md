@@ -108,7 +108,10 @@ not-running admission gate still applies before delegation. See the adapter in
 The raw seam works the same for an application declared with `spawner=`: its
 `serve_websocket` runs in the spawned process, every event of the socket
 crosses the kbus in both directions, and either side may close. A process that
-dies while a socket is open closes it with code 1011.
+dies while a socket is open closes it with code 1011. A client message over the
+`max_frame` of the kbus (`server.kbus(max_frame=...)`) does not cross: the
+client's socket closes with code 1009 and the application receives
+`websocket.disconnect`.
 
 ## Page channels and server push
 
