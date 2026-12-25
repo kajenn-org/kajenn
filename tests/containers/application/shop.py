@@ -15,9 +15,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import socket
 import sys
+import time
 
 from genro_routes import route
 
@@ -32,13 +34,28 @@ class Shop(RoutedApplication):
     def state(self):
         return {"title": self.config("parameters.title"), "python": sys.version_info[:2],
                 "environment": sorted(os.environ), "home": os.environ["HOME"],
-                "host": socket.gethostname()}
+                "host": socket.gethostname(), "version": os.environ["SHOP_VERSION"]}
+
+    @route()
+    async def block(self):
+        """Block the event loop, as a route with a defect does."""
+        time.sleep(3600)
 
     async def serve_websocket(self, scope, receive, send):
         await receive()
         await send({"type": "websocket.accept"})
         while (message := await receive())["type"] != "websocket.disconnect":
             await send({"type": "websocket.send", "text": message["text"]})
+
+
+class SlowShop(Shop):
+    async def on_startup(self):
+        time.sleep(90)
+
+
+class EndlessShop(Shop):
+    async def on_startup(self):
+        await asyncio.Event().wait()
 
 
 class Pages(SpaApplicationBase):

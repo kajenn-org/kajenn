@@ -10,7 +10,8 @@ RUN pip install --no-cache-dir /tmp/wheels/*.whl \
     && useradd --uid 10002 --create-home shop
 
 COPY shop.py /opt/shop/shop.py
-ENV PYTHONPATH=/opt/shop PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ARG VERSION=1
+ENV PYTHONPATH=/opt/shop PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SHOP_VERSION=$VERSION
 USER shop
 
 ENTRYPOINT ["python", "-P", "-m", "kajenn.remote"]

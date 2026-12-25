@@ -1,0 +1,67 @@
+name: Kubernetes
+
+# An application whose container Kubernetes starts, restarts and updates. The
+# cluster lives in the job, and the images are built from this checkout and
+# never published.
+"on":
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'src/kajenn/remote/**'
+      - 'src/kajenn/kbus_mixin.py'
+      - 'src/kajenn/spawner.py'
+      - 'src/kajenn/worker_credential.py'
+      - 'tests/kubernetes/**'
+      - 'tests/containers/application/**'
+      - 'Dockerfile'
+      - 'pyproject.toml'
+      - '.github/workflows/kubernetes.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kind:
+    name: An application that Kubernetes starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      KAJENN_KIND_CONTEXT: kind-kajenn
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build the wheel and install the test tools
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+          pip install ".[dev]" pytest-xdist
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the images, the application in two versions
+        run: |
+          docker buildx build --load --tag kajenn-trial-server:1 .
+          for version in 1 2; do
+            docker buildx build --load --tag "kajenn-trial-application:$version" \
+              --build-arg "VERSION=$version" \
+              --build-context wheels=dist tests/containers/application
+          done
+
+      - name: Create the cluster
+        run: |
+          kind create cluster --name kajenn --wait 120s
+          kind load docker-image --name kajenn kajenn-trial-server:1 \
+            kajenn-trial-application:1 kajenn-trial-application:2
+          kubectl --context "$KAJENN_KIND_CONTEXT" version
+
+      # Most of the time is a wait: the tests run together.
+      - name: Run the tests in the cluster
+        run: pytest --no-cov -raP --numprocesses 7 tests/kubernetes
