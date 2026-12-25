@@ -124,6 +124,12 @@ class ConfigurationHandler(ConfigHandler):
                 kwargs["save_session"] = save_path
             store_class = options.pop("store_class", None)
             if store_class is not None:
+                if ttl is not None:
+                    if "default_ttl" in options:
+                        raise ValueError(
+                            "server.session: ttl and default_ttl are the same value of the "
+                            "store: declare one of them")
+                    options["default_ttl"] = ttl
                 kwargs["session_store"] = store_class(**options)
         if self.node("server.websocket") is not None:
             websocket = self.closed_attrs("server.websocket", "origins", "max_concurrent")

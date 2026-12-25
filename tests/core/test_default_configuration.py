@@ -175,6 +175,20 @@ class TestNoLiveObjectReachesTheConstructor:
         assert server.config("server.session.store_class") is MemorySessionStore
         assert isinstance(server.session_store, MemorySessionStore)
 
+    def test_the_ttl_reaches_the_declared_session_store(self) -> None:
+        # wf:contract: session_ttl with a session_store class gives the store that TTL as
+        # wf:contract: default_ttl; ttl and default_ttl together are refused (#175).
+        server = AsgiServer(
+            applications=[(ShopApp, {"mount": ""})],
+            session_store=MemorySessionStore, session_ttl=60,
+        )
+        assert server.session_store.create().meta["ttl"] == 60
+        with pytest.raises(ValueError, match="default_ttl"):
+            AsgiServer(
+                applications=[(ShopApp, {"mount": ""})],
+                session_store=(MemorySessionStore, {"default_ttl": 30}), session_ttl=60,
+            )
+
     def test_the_storage_mounts_reach_the_tree(self, tmp_path: Any) -> None:
         server = AsgiServer(
             applications=[(ShopApp, {"mount": ""})],
