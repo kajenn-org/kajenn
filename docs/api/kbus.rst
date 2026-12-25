@@ -18,3 +18,14 @@ The process of a remote application hosts it over a `RemoteParent`.
 .. automodule:: kajenn.remote.parent
    :members:
    :show-inheritance:
+
+Applications in their own process
+---------------------------------
+
+.. automodule:: kajenn.remote_application
+   :members:
+   :show-inheritance:
+
+.. automodule:: kajenn.spawner
+   :members:
+   :show-inheritance:

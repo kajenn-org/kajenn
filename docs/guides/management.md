@@ -184,7 +184,45 @@ The snapshot exposes server and application state. Applications can contribute
 `app_snapshot` data and `app_panel` descriptors. Those are extension points for
 a front end, not HTML management pages served by this package.
 
-```{admonition} In revisione
+## Prometheus metrics
+
+`/_server/metrics` answers one Prometheus text with the families of the server and
+of every application. Give the scraper a token of a user that holds only
+`SERVER_METRICS`. An application adds its own families by overriding
+`prometheus_metrics`:
+
+```python
+from genro_routes import route
+from kajenn import AsgiServer, RoutedApplication
+from prometheus_client import CollectorRegistry, Counter, generate_latest
+
+
+class Orders(RoutedApplication):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.registry = CollectorRegistry()
+        self.received = Counter("orders_received", "Orders received", registry=self.registry)
+
+    @route(openapi_method="post")
+    def add(self):
+        self.received.inc()
+        return {"added": True}
+
+    def prometheus_metrics(self):
+        return generate_latest(self.registry).decode() + super().prometheus_metrics()
+
+
+server = AsgiServer(applications=[Orders])
+```
+
+The method, sync or async, runs at every scrape: keep it fast. The server adds the
+label `app` with the application's code to every sample. Use a
+`CollectorRegistry` of the application, never the module-level `REGISTRY`, and
+keep the text of `super()`: it carries the MCP call metrics and, in an
+application's own process, the metrics of that process. An application whose
+method raises or answers an invalid text is left out of that scrape and logged.
+
+```{admonition} Under review
 :class: warning
 
 The JSON management walkthrough is checked locally. A complete custom monitor

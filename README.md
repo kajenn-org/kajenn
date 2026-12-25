@@ -35,6 +35,8 @@ Pronounced “KAY-jen”, kajenn plays on cayenne and Cajun: spicy, with rhythm.
 |---|---|
 | `kajenn` | server core and app-side contract |
 | `kajenn.server_app` | base server application (a subpackage of the core), mounted on every server under `/_server` |
+| `kajenn.auth_app` | authentication application: users, groups, tags, tokens, OIDC; the site declares it with the code `_auth` |
+| `kajenn.auth_app.ui` | optional browser pages of `_auth`, with the `auth-ui` extra |
 
 `AsgiServer` imports the server application and mounts it when no declared
 application has the code `_server`.

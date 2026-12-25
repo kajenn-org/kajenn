@@ -30,7 +30,9 @@ empty, anything else → TYTX in TYTX mode (a ``Decimal`` or a ``date`` keeps
 its type), its ``str`` otherwise. ``set_error`` maps an exception to a
 status: ``HTTPException`` subtypes carry their own status;
 ``ValueError``/``TypeError`` → 400, ``FileNotFoundError`` → 404,
-``PermissionError`` → 403, anything else → 500 (logged). ``set_cookie``
+``PermissionError`` → 403, anything else → 500 (logged). That map is of
+``set_error`` alone: an exception a handler raises reaches ``ErrorMiddleware``,
+which answers 500 for everything but an ``HTTPException``. ``set_cookie``
 appends a ``set-cookie`` header.
 
 The ``request`` binding is optional (``request=None``); every request-dependent

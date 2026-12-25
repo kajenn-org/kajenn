@@ -104,7 +104,7 @@ A stream that should not wait to be cancelled reads its source through
 `await server.get_until_leaving(queue)`, which answers `None` as soon as the
 server starts leaving, and ends on it. See [Lifecycle](lifecycle.md).
 
-```{admonition} In revisione
+```{admonition} Under review
 :class: warning
 
 The finite HTTP examples are verified. A reproducible walkthrough of an endless

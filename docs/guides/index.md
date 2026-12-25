@@ -68,6 +68,6 @@ configuration
 ## Reading examples
 
 Whole-file examples name a file, a command and an expected result. Fragments
-state what they assume already exists. Sections labelled **In revisione** identify
+state what they assume already exists. Sections labelled **Under review** identify
 specific checks that remain open; the label does not mean the entire capability
 is unavailable. See the [FAQ](../faq.md) for troubleshooting.

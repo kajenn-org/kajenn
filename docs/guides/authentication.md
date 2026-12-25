@@ -578,7 +578,7 @@ deleted user or a changed tag applies to the next call on an open socket.
 
 ## OIDC
 
-```{admonition} In revisione
+```{admonition} Under review
 :class: warning
 
 The OIDC login is checked locally against a fake provider. A complete provider
