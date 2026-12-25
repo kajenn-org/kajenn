@@ -366,13 +366,16 @@ class AsgiServer(
         Each descriptor goes through ``add_database`` with its resolved handler
         class, under its owner rule name. A database owned by an application
         this server does not serve is skipped (an explicit ``applications=``
-        wins over the configured ones). It runs
+        wins over the configured ones), and so is one owned by an application
+        whose class is text: only its process has the handler class. It runs
         after the cooperative chain because ``add_database`` needs the server,
         not its kwargs.
         """
         for descriptor in config.databases():
             owner = descriptor["owner"]
-            if owner is not None and owner not in self.applications:
+            if owner is not None and (
+                    owner not in self.applications
+                    or isinstance(getattr(self.applications[owner], "app_class", None), str)):
                 continue
             self.add_database(
                 descriptor["name"], descriptor["params"], descriptor["handler_class"]

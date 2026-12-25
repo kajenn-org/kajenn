@@ -349,9 +349,9 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
 
     <div class="box decision decision-decided" id="d-image"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-image</span></div><div class="question">Is a different image for an application part of this design?</div><ol class="options"><li id="d-image-now" class="chosen"><b>Yes: the process is designed for it from the start</b></li><li id="d-image-later"><b>No: separate work after the light process</b></li></ol><div class="choice"><b>Choice: Yes: the process is designed for it from the start</b><span class="muted"> (GP, 2026-12-25)</span><div>If not, the solution risks an immediate change.</div></div></div>
 
-    <div class="box decision decision-proposed" id="d-container-owner"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-container-owner</span></div><div class="question">Who keeps the container of an application in execution: first start, restart and replacement?</div><ol class="options"><li id="d-container-owner-outside"><b>The platform, from a declaration in Git</b>
+    <div class="box decision decision-proposed" id="d-container-owner"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-container-owner</span></div><div class="question">Who keeps the container of an application in execution: first start, restart and replacement? Constraint of the owner, 2026-12-25: kajenn does not depend on Flux or on another platform. One server can use the two options together.</div><ol class="options"><li id="d-container-owner-outside"><b>Something else: a platform, Docker Compose, systemd or a person</b>
         <ul>
-          <li>Proposed for the first use. The server waits for the connection and needs no permission on the platform.</li>
+          <li>The server waits for the connection and needs no permission on the platform.</li>
           <li>The credential is stable and comes from the configuration.</li>
           <li>The server refuses the commands to start and stop that container. The list gives the state of its connection.</li>
           <li>A trial with two pods already works in this way, with the process of today.</li>
@@ -360,7 +360,7 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
         <ul>
           <li>Direction given by the owner on 2026-12-25. The image is in the recipe, in one place.</li>
           <li>An application can be added to a running server.</li>
-          <li>The code for that platform is necessary first. The server needs the permission to create containers, limited to its own applications.</li>
+          <li>The code for that platform is necessary first. It is in a separate package that the recipe names, not in kajenn. The server needs the permission to create containers, limited to its own applications.</li>
         </ul>
       </li></ol></div>
 

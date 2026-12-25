@@ -15,8 +15,8 @@
 """Spawners: who starts the process of a remote application.
 
 A spawner is told a role (``application:<code>``, what the process does), the URL the process
-connects to — ``<scheme>://<code>:<token>@<location>`` — and the whole
-environment of the process. ``ensure`` starts the process without waiting for it to join;
+connects to — ``<scheme>://<code>:<token>@<location>`` — and the variables
+of the server that it receives. ``ensure`` starts the process without waiting for it to join;
 ``stop`` ends it; ``joined`` records that it joined; ``relaunch`` ensures
 again a role whose member was lost or whose process ended without the server
 stopping it. ``on_exit(role)`` reports such an end. The backend is chosen by
@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import os
 import sys
 import time
 from collections.abc import Sequence
@@ -41,6 +42,10 @@ PARENT_VARIABLE = "KAJENN_KBUS_PARENT"
 #: The environment variable with what the process needs before it connects: a
 #: JSON object with the ``limits`` of the kbus and the ``cafile``.
 OPTIONS_VARIABLE = "KAJENN_KBUS_OPTIONS"
+
+#: What Python and the C library read from the environment. They describe the
+#: machine: a process on the machine of the server receives them.
+SYSTEM_VARIABLES = ("PATH", "HOME", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE")
 
 
 class Spawner:
@@ -63,7 +68,9 @@ class Spawner:
     async def ensure(self, role: str, *, url: str, environment: dict[str, str]) -> None:
         """Start the process playing ``role`` with ``url`` and ``environment``.
 
-        ``environment`` is all that the process receives: it inherits nothing.
+        ``environment`` is all that the process receives from the server, the
+        two variables that start it included: ``url`` goes into ``PARENT_VARIABLE``.
+        The spawner adds only what belongs to the machine of the process.
         """
         raise NotImplementedError
 
@@ -80,13 +87,11 @@ class Spawner:
         role: str,
         *,
         mint: Callable[[], dict[str, Any]],
-        pid: int | None = None,
     ) -> None:
         """Ensure ``role`` again after its member was lost or its process ended.
 
         ``mint`` gives the new ``url`` and ``environment``, read when the
-        process starts. ``pid`` is the pid of the lost member: a
-        relaunch asked for a process already replaced is ignored.
+        process starts. A relaunch asked while another one waits is ignored.
         """
         raise NotImplementedError
 
@@ -127,7 +132,8 @@ class SubprocessSpawner(Spawner):
         process = self.processes[role] = await asyncio.create_subprocess_exec(
             sys.executable, "-P", "-m", "kajenn.remote",
             *(word for folder in self.folders for word in ("--path", folder)),
-            env={**environment, PARENT_VARIABLE: url},
+            env={**{name: os.environ[name] for name in SYSTEM_VARIABLES if name in os.environ},
+                 **environment, PARENT_VARIABLE: url},
         )
         self.started_at[role] = time.monotonic()
         self.joined_at.pop(role, None)
@@ -141,11 +147,8 @@ class SubprocessSpawner(Spawner):
         role: str,
         *,
         mint: Callable[[], dict[str, Any]],
-        pid: int | None = None,
     ) -> None:
         if role not in self.processes or role in self.relaunches:
-            return
-        if pid is not None and self.processes[role].pid != pid:
             return
         self.relaunches[role] = asyncio.create_task(self._relaunch(role, mint))
 

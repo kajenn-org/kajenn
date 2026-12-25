@@ -46,7 +46,7 @@ from typing import Any
 import kbus
 from genro_tytx import from_tytx, to_tytx
 
-from .application import BaseApplication, is_broadcast_hook
+from .application import BaseApplication
 from .spawner import cancel_and_wait
 from .asgi_endpoint import BufferedAsgiEndpoint
 from .exceptions import ExternalFailure, HTTPException, Redirect, failure_text
@@ -165,14 +165,16 @@ class RemoteApplication(BaseApplication):
     #: without a second conversion.
     forwards_payloads = True
 
-    def __init__(self, *, app_class: type[BaseApplication], spawner: str,
+    def __init__(self, *, app_class: type[BaseApplication] | str, spawner: str,
                  request_timeout: float = 30.0, max_calls: int = 16,
                  mandatory: bool = False, environment_names: Sequence[str] = (),
                  **app_kwargs: Any) -> None:
         """Build the mount of an external application.
 
         Args:
-            app_class: the real application class, built in the spawned process.
+            app_class: the real application class, built in the spawned process,
+                or its name as text when the server does not import it:
+                ``code`` and ``mount`` are then in ``app_kwargs``.
             spawner: the backend that starts the process (``"subprocess"``).
             request_timeout: seconds one forwarded call may take.
             max_calls: how many calls may be in flight at once.
@@ -186,11 +188,13 @@ class RemoteApplication(BaseApplication):
                 ``mount`` are read here, resolved against ``app_class`` the way
                 ``BaseApplication`` resolves them.
         """
-        super().__init__(
-            code=app_kwargs.get("code", app_class.code) or app_class.__name__.lower(),
-            mount=app_kwargs.get("mount", app_class.mount), mandatory=mandatory)
+        if isinstance(app_class, str):
+            code, mount = app_kwargs["code"], app_kwargs["mount"]
+        else:
+            code = app_kwargs.get("code", app_class.code) or app_class.__name__.lower()
+            mount = app_kwargs.get("mount", app_class.mount)
+        super().__init__(code=code, mount=mount, mandatory=mandatory)
         self.app_class = app_class
-        self.uses_session_websocket = getattr(app_class, "uses_session_websocket", False)
         self.spawner = spawner
         self.request_timeout = request_timeout
         self.max_calls = max_calls
@@ -199,8 +203,9 @@ class RemoteApplication(BaseApplication):
         self._joined = asyncio.Event()
         self._declared_tags: list[dict[str, Any]] = []
         self._system_users: list[dict[str, Any]] = []
-        if hasattr(app_class, "serve_websocket"):
-            self.serve_websocket = self._forward_websocket
+        self._broadcast_hooks: frozenset[str] = frozenset()
+        self.uses_session_websocket = False
+        self.uses_spa_visits = False
 
     @property
     def declared_tags(self) -> list[dict[str, Any]]:
@@ -212,18 +217,25 @@ class RemoteApplication(BaseApplication):
         """The ``system_users`` the spawned process presented at its last ``joined``."""
         return self._system_users
 
-    def mark_joined(
-        self, declared_tags: list[dict[str, Any]], system_users: list[dict[str, Any]],
-        *, started: bool = True,
-    ) -> None:
+    def mark_joined(self, declarations: dict[str, Any]) -> None:
         """Record that the spawned process sent ``joined``, with its declarations.
 
-        ``started`` false says that the ``on_startup`` of the real application
-        raised: ``on_startup`` of this mount waits for the next process.
+        ``declarations`` are the words of ``joined``: this mount learns from
+        them, and not from ``app_class``, the broadcast hooks of the real
+        application and how it takes a websocket. ``started`` false says that
+        its ``on_startup`` raised: ``on_startup`` of this mount waits for the
+        next process.
         """
-        self._declared_tags = declared_tags
-        self._system_users = system_users
-        if started:
+        self._declared_tags = declarations["declared_tags"]
+        self._system_users = declarations["system_users"]
+        self._broadcast_hooks = frozenset(declarations["broadcast_hooks"])
+        self.uses_session_websocket = declarations["uses_session_websocket"]
+        self.uses_spa_visits = declarations["uses_spa_visits"]
+        if declarations["serves_websocket"]:
+            self.serve_websocket = self._forward_websocket
+        else:
+            self.__dict__.pop("serve_websocket", None)
+        if declarations["started"]:
             self._joined.set()
         else:
             self._joined.clear()
@@ -248,14 +260,15 @@ class RemoteApplication(BaseApplication):
 
         A name this class defines itself stays local: its bound method when it
         is a broadcast hook (``on_shutdown``), else ``None``. Otherwise a
-        ``@broadcast_hook`` of ``app_class`` answers with a coroutine function
-        that runs it in the spawned process through ``remote_call``; any other
-        name answers ``None``.
+        broadcast hook that the spawned process declared in ``joined`` answers
+        with a coroutine function that runs it there through ``remote_call``;
+        any other name answers ``None``, and so does every name before the
+        first ``joined``.
         """
         own = type(self).__mro__[:type(self).__mro__.index(BaseApplication)]
         if any(name in vars(klass) for klass in own):
             return super()._broadcast_callable(name)
-        if not is_broadcast_hook(self.app_class, name):
+        if name not in self._broadcast_hooks:
             return None
 
         async def remote(*args: Any, **kwargs: Any) -> Any:
@@ -356,7 +369,7 @@ class RemoteApplication(BaseApplication):
                     if not message.get("more_body", False):
                         break
                 meta: dict[str, Any] = {"format": "http"}
-                if self.server is not None and getattr(self.app_class, "uses_spa_visits", False):
+                if self.server is not None and self.uses_spa_visits:
                     meta["spa_visit"] = await prepare_visit(self.server, self.code, scope)
                 avatar = await self._trusted_avatar(scope)
                 if avatar is not None:

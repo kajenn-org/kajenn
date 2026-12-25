@@ -286,7 +286,9 @@ async def played(tmp_path, monkeypatch, handler: Any):
         await member.connect(address)
         await member.call("server.joined", kbus.Message({
             "well_known": {}, "default_well_known": {}, "declared_tags": [],
-            "system_users": [], "pid": 0, "started": True}))
+            "system_users": [], "broadcast_hooks": [], "serves_websocket": True,
+            "uses_session_websocket": False, "uses_spa_visits": False,
+            "pid": 0, "started": True}))
         await until(lambda: server.is_enabled("alfa"))
         try:
             yield server, spawner, member

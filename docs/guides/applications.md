@@ -85,6 +85,17 @@ apps.application(code="shop", app_class=Shop, spawner="subprocess",
                  environment_names=["LD_LIBRARY_PATH", "OPENAI_API_KEY"])
 ```
 
+When the package of the application is not installed with the server, write the
+class as text. The server does not import it:
+
+```python
+apps.application(code="shop", mount="shop", app_class="shop_package:Shop",
+                 spawner="subprocess")
+```
+
+`code` and `mount` are then required. Below that element write only
+`parameters`, `request`, `databases` and `plugin_configuration`.
+
 The other applications are not in the process: `self.server.applications`
 raises an error there. Send them a command with `self.server.kbus_call`.
 
@@ -92,7 +103,9 @@ The process
 connects back to the server over the kbus library; `server.kbus(address=...)`
 chooses where the server listens — `unix://<path>` or
 `wss://<host>:<port>/<path>` with `certfile`, `keyfile` and optionally
-`cafile`, a private unix socket when omitted; plain `ws://` is refused — and its
+`cafile`, a private unix socket when omitted; plain `ws://` is refused.
+`external_address` is the address that the processes call, when it differs from
+`address`. The
 limits `max_frame`, `max_meta`, `max_route`, `max_pending`, `stream_window` and
 `write_buffer` bound what travels. See [the KajennBus protocol](../design/kbus-protocol.md).
 

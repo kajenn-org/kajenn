@@ -29,9 +29,10 @@ declares, and its pid. A mount answers 503 until then. The ``joined`` call
 crosses a process boundary: the server checks the shape of what it carries.
 
 The environment of the process is not that of the server. It holds the
-variables of ``SYSTEM_VARIABLES`` and ``KAJENN_VARIABLES``, the ones an
+variables of ``KAJENN_VARIABLES``, the ones an
 ``EnvResolver`` of the configuration it receives reads, and the ones the recipe
-declares with ``environment_names``.
+declares with ``environment_names``. The spawner adds those of the machine
+the process runs on.
 
 The process of an application talks only to the server: the dispatcher refuses
 its messages to another process, and a management route refuses it whatever
@@ -99,9 +100,6 @@ PROCESS_ROUTES = frozenset({SERVER_MEMBER, *(f"{SERVER_MEMBER}.{route}" for rout
     "configuration", "joined", "spa_push", "send_message", "applications_broadcast",
     "application_failed"))})
 
-#: What Python and the C library read from the environment.
-SYSTEM_VARIABLES = ("PATH", "HOME", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE")
-
 #: The ceilings that ``transport_limits`` reads on both sides of the bus.
 KAJENN_VARIABLES = ("KAJENN_FRAME_MAX_BYTES", "KAJENN_HTTP_MAX_BODY_BYTES")
 
@@ -114,7 +112,7 @@ class KBusMixin(KBusServiceMixin):
 
     Constructor kwargs peeled here: ``kbus_source`` — the ``config.py`` of this
     server, whose folder the spawned processes may import from; ``kbus`` — the ``server.kbus``
-    options (``address``, ``limits``) of the dispatcher started for the
+    options (``address``, ``external_address``, ``limits``) of the dispatcher started for the
     external applications.
     """
 
@@ -236,25 +234,30 @@ class KBusMixin(KBusServiceMixin):
             self.forget_credential(credential)
         meta = {"credential": credential} if credential is not None else {}
 
-        async def forget_in(code: str, pid: int) -> None:
+        async def forget_in(code: str) -> None:
+            secret = self.kbus_dispatcher.secrets.get(code)
             try:
                 async with asyncio.timeout(FORGET_CREDENTIALS_TIMEOUT):
                     await self.kbus_member.call(f"{code}.forget_credentials", kbus.Message(meta))
             except kbus.RemoteError:
-                self._relaunch_unconfirmed(code, pid, "unresponsive")
+                self._relaunch_unconfirmed(code, secret, "unresponsive")
             except kbus.Error:
-                self._relaunch_unconfirmed(code, pid, "lost")
+                self._relaunch_unconfirmed(code, secret, "lost")
             except TimeoutError:
                 self.event_metrics.record_kbus_timeout(code, "forget_credentials")
-                self._relaunch_unconfirmed(code, pid, "unresponsive")
+                self._relaunch_unconfirmed(code, secret, "unresponsive")
 
-        await asyncio.gather(*(forget_in(code, pid) for code, pid in list(self.kbus_pids.items())))
+        await asyncio.gather(*(forget_in(code) for code in list(self.kbus_pids)))
 
-    def _relaunch_unconfirmed(self, code: str, pid: int, cause: str) -> None:
-        """Relaunch ``code`` for ``cause`` when ``pid`` is still its joined process."""
-        if self.kbus_pids.get(code) == pid:
+    def _relaunch_unconfirmed(self, code: str, secret: str | None, cause: str) -> None:
+        """Relaunch ``code`` for ``cause`` when ``secret`` is still that of its joined process.
+
+        Every start has a secret of its own: another one says that the process
+        was already replaced. A pid does not say it: each container has its own.
+        """
+        if code in self.kbus_pids and self.kbus_dispatcher.secrets.get(code) == secret:
             del self.kbus_pids[code]
-            self._relaunch(code, cause, pid=pid)
+            self._relaunch(code, cause)
 
     async def _serve_with_children(
         self, scope: Scope, receive: Receive, send: Send
@@ -409,8 +412,7 @@ class KBusMixin(KBusServiceMixin):
         Read from the live configuration, at the start and at every relaunch.
         """
         payload = dump_configuration(self.config, app.code)
-        names = {*SYSTEM_VARIABLES, *KAJENN_VARIABLES, *variable_names(payload),
-                 *app.environment_names}
+        names = {*KAJENN_VARIABLES, *variable_names(payload), *app.environment_names}
         environment = {name: os.environ[name] for name in names if name in os.environ}
         environment[OPTIONS_VARIABLE] = json.dumps({
             "limits": dataclasses.asdict(self.kbus_options.get("limits") or kbus.Limits()),
@@ -418,17 +420,20 @@ class KBusMixin(KBusServiceMixin):
         return {"url": self._mint_url(app.code), "environment": environment}
 
     def _mint_url(self, code: str) -> str:
-        """A fresh URL for the process of ``code``; the previous token stops admitting."""
+        """A fresh URL for the process of ``code``; the previous token stops admitting.
+
+        Its location is the ``external_address`` of ``server.kbus`` when declared.
+        """
         token = secrets.token_hex(32)
         self.kbus_dispatcher.secrets[code] = token
-        scheme, _, location = self.kbus_address.partition("://")
+        address = self.kbus_options.get("external_address") or self.kbus_address
+        scheme, _, location = address.partition("://")
         return f"{scheme}://{code}:{token}@{location}"
 
     async def _member_lost(self, name: str, reason: Exception | None) -> None:
         """Hand a joined external member that disconnected back to its spawner."""
-        pid = self.kbus_pids.pop(name, None)
-        if pid is not None and not self.kbus_stopping:
-            self._relaunch(name, "lost", pid=pid)
+        if self.kbus_pids.pop(name, None) is not None and not self.kbus_stopping:
+            self._relaunch(name, "lost")
 
     def _relaunch_role(self, role: str) -> None:
         """Hand a role whose process ended unrequested back to its spawner.
@@ -441,7 +446,7 @@ class KBusMixin(KBusServiceMixin):
             self.event_metrics.record_start_failure(code)
         self._relaunch(code, "exited")
 
-    def _relaunch(self, code: str, cause: str, pid: int | None = None) -> None:
+    def _relaunch(self, code: str, cause: str) -> None:
         """Ask the spawner of ``code`` to ensure it again with a new URL, counting ``cause``.
 
         An application being removed, or already gone, is not started again.
@@ -451,7 +456,7 @@ class KBusMixin(KBusServiceMixin):
         self.event_metrics.record_restart(code, cause)
         app = self.external_applications[code]
         self.kbus_spawners[app.spawner].relaunch(
-            f"application:{code}", mint=lambda: self._launch_options(app), pid=pid)
+            f"application:{code}", mint=lambda: self._launch_options(app))
 
     def _external_joined(self, code: str, meta: dict[str, Any]) -> None:
         """Index the well-known paths of a process that joined, record its pid, wake its mount.
@@ -466,6 +471,11 @@ class KBusMixin(KBusServiceMixin):
         declarations of its application — are kept on the mount; a value that
         is not a list of dicts is refused with ``kbus.Refused``. When the
         authentication application is mounted, it creates their missing records.
+
+        ``meta["broadcast_hooks"]``, ``meta["serves_websocket"]``,
+        ``meta["uses_session_websocket"]`` and ``meta["uses_spa_visits"]`` — what
+        the class of its application offers — are kept on the mount: the server
+        does not read them from the class, which it may not have.
 
         ``meta["started"]`` false says that ``on_startup`` raised: the
         application stays disabled, as one of this process does. One that a
@@ -485,6 +495,13 @@ class KBusMixin(KBusServiceMixin):
                 isinstance(records, list) and all(isinstance(record, dict) for record in records)
             ):
                 raise kbus.Refused(f"application {code!r} refused: {name} is not a list of dicts")
+        hooks = meta.get("broadcast_hooks")
+        if not (isinstance(hooks, list) and all(isinstance(name, str) for name in hooks)):
+            raise kbus.Refused(
+                f"application {code!r} refused: broadcast_hooks is not a list of strings")
+        for name in ("serves_websocket", "uses_session_websocket", "uses_spa_visits"):
+            if not isinstance(meta.get(name), bool):
+                raise kbus.Refused(f"application {code!r} refused: {name} is not a bool")
         app = self.external_applications[code]
         try:
             self.claim_well_known(app, presented["well_known"], presented["default_well_known"])
@@ -492,8 +509,7 @@ class KBusMixin(KBusServiceMixin):
             raise kbus.Refused(f"application {code!r} refused: {exc}") from exc
         self.kbus_spawners[app.spawner].joined(f"application:{code}")
         self.kbus_pids[code] = meta["pid"]
-        app.mark_joined(declarations["declared_tags"], declarations["system_users"],
-                        started=meta["started"])
+        app.mark_joined(meta)
         if not meta["started"]:
             logger.error("application %r: on_startup raised in its process: the application "
                          "stays disabled", code)

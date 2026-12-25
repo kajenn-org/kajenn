@@ -291,8 +291,8 @@ The fake parent is `RemoteParent`, the common part is `ApplicationParent`, and t
    1. **Yes: the process is designed for it from the start**
    2. **No: separate work after the light process**
    → Choice: **Yes: the process is designed for it from the start** (GP, 2026-12-25) — If not, the solution risks an immediate change.
-- **d-container-owner** `proposed` — Who keeps the container of an application in execution: first start, restart and replacement?
-   1. **The platform, from a declaration in Git** *(example in the full document)*
+- **d-container-owner** `proposed` — Who keeps the container of an application in execution: first start, restart and replacement? Constraint of the owner, 2026-12-25: kajenn does not depend on Flux or on another platform. One server can use the two options together.
+   1. **Something else: a platform, Docker Compose, systemd or a person** *(example in the full document)*
    2. **kajenn, with a command that each platform executes in its own way** *(example in the full document)*
 - **d-kbus-times** `decided` — Is the time after which kbus closes a connection that does not answer fixed?
    1. **No: it is a parameter of kbus, set in the recipe of kajenn**: Today the total is 50 seconds: 20 between two checks, 20 for the answer and 10 to close. During this time a frozen container keeps its name, and its replacement cannot connect. The names of the parameters are not decided. The defaults do not change, because a short time also disconnects a process that is only busy.

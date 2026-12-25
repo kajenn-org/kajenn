@@ -42,6 +42,10 @@ spawner receives ONE URL and puts it in the environment variable
   dispatcher's certificate with `server.kbus(cafile=...)` when given, with the
   system's authorities otherwise
 
+The location is the one of `server.kbus(external_address=...)` when given: a
+process in another container calls the server by name, not at the address the
+dispatcher listens on. Without it, the location is the listening address.
+
 What the process needs before it connects travels in a second variable,
 `KAJENN_KBUS_OPTIONS`: the limits of `server.kbus` and the path of `cafile`, as
 JSON. It carries nothing else.
@@ -56,10 +60,8 @@ wrong secret is refused by the dispatcher (`kbus.Rejected`).
 
 ## The environment of the process
 
-The process does not inherit the environment of the server. It receives:
+The process does not inherit the environment of the server. The server gives:
 
-- the variables of the system: `PATH`, `HOME`, `TMPDIR`, `TZ`, `LANG`,
-  `LC_ALL` and `LC_CTYPE`;
 - the variables of kajenn: `KAJENN_FRAME_MAX_BYTES` and
   `KAJENN_HTTP_MAX_BODY_BYTES`;
 - each variable that an `EnvResolver` reads, in the part of the configuration
@@ -68,6 +70,11 @@ The process does not inherit the environment of the server. It receives:
   `application(environment_names=[...])`.
 
 `PYTHONPATH` is not in the list: a recipe that needs it names it.
+
+The spawner adds the variables that describe the machine of the process.
+`SubprocessSpawner` starts the process on the machine of the server, and copies
+`PATH`, `HOME`, `TMPDIR`, `TZ`, `LANG`, `LC_ALL` and `LC_CTYPE`. In a container
+they come from its image.
 
 ## The configuration
 
@@ -88,13 +95,21 @@ inside `config.py` has no such path: the server writes an error that names it,
 and the application stays disabled. Write the application in a module that
 Python can import, for example beside `config.py`.
 
+The recipe can write the class as text, `app_class="module:Class"`. The server
+then never imports it, and its package is not necessary in the server. `code`,
+`mount` and `spawner` are required. Below that element the server accepts only
+the elements of `ApplicationGrammar`: it does not know the words of a grammar
+that the class declares. A database handler of the application can also be text.
+
 ## Joined
 
 The process builds only its own application over the configuration it
 received. It runs that application's `on_startup`, then calls `server.joined`
 with
 `meta = {"well_known": {...}, "default_well_known": {...}, "declared_tags": [...],
-"system_users": [...], "pid": <pid>, "started": <bool>}`:
+"system_users": [...], "broadcast_hooks": [...], "serves_websocket": <bool>,
+"uses_session_websocket": <bool>, "uses_spa_visits": <bool>, "pid": <pid>,
+"started": <bool>}`:
 the first two dicts are the application's `active_well_known()` and
 `active_default_well_known()`, public path → route. The server indexes those
 paths for that application, replacing those of a previous process, tells the
@@ -103,6 +118,9 @@ non-empty strings, a declared path another application declares, or a default
 another application gives, is refused with `kbus.Refused`: the process ends
 and is relaunched. A declared path never conflicts with another application's
 default: the declared one answers. See [well-known URLs](../guides/hidden-paths.md).
+
+`broadcast_hooks` and the three booleans after it tell the mount what the class
+offers. The server never reads it from the class, which it may not have.
 
 `started` is false when `on_startup` raised. The application then stays
 disabled and answers 503, as an application of the server's own process does.
@@ -277,8 +295,9 @@ itself for `config`, `storage`, the databases, `run_sync`, `run_on_loop`,
   process. Send a command to a route of the other application with `kbus_call`.
 - The server refuses an `applications_broadcast` of a method that
   `BaseApplication` declares, for example `on_shutdown`.
-- A broadcast from `on_startup` fails for the application that asks, because it
-  has not joined.
+- A broadcast skips an application that has not joined yet. Thus a broadcast
+  from `on_startup` does not reach the application that asks. While a new
+  process replaces a lost one, the broadcast fails for that application.
 
 ## Statuses at the mount
 
@@ -295,23 +314,24 @@ At most `max_calls` requests per mount wait for their first message at once; the
 ## Relaunch
 
 A joined member that disconnects while the server runs is handed back to its
-spawner with the recorded pid; a process that exits without being stopped
+spawner; a process that exits without being stopped
 (before or after it joined) is handed back too, one relaunch for the two
 signals of one process. In the process, the closed connection to the server
 ends the process. The relaunches of an application are spaced by a backoff measured from
 the previous start: 1 s, doubling up to 30 s, back to 1 s once the process
 stayed joined 60 s; attempts are not limited, one relaunch is pending per role
 at most, and `stop` cancels it and ends the process at shutdown (killed past
-`shutdown_timeout_seconds`). `Spawner` is the interface other backends
-implement; `SubprocessSpawner` is the `"subprocess"` one.
+`shutdown_timeout_seconds`). The token identifies a start: a
+pid does not, because each container has its own. `Spawner` is the interface
+other backends implement; `SubprocessSpawner` is the `"subprocess"` one.
 
 ## Limits
 
-`server.kbus(address, certfile, keyfile, cafile, max_frame, max_meta,
+`server.kbus(address, external_address, certfile, keyfile, cafile, max_frame, max_meta,
 max_route, max_pending, stream_window, write_buffer)`: the six limits build the
 dispatcher's `kbus.Limits`, and an application's dedicated process uses the
 same ones. An omitted
-limit keeps the kbus default. An address in any other form than `unix://` or
+limit keeps the kbus default. An `address` or an `external_address` in any other form than `unix://` or
 `wss://`, `ws://` included, is a boot error, and so is a `wss://` address
 without `certfile` and `keyfile`.
 

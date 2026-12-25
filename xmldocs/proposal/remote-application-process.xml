@@ -295,10 +295,10 @@ await self.server.kbus_call("/beta/total", {"order": 7})
     </decision>
 
     <decision id="d-container-owner" status="proposed">
-      <question>Who keeps the container of an application in execution: first start, restart and replacement?</question>
-      <option id="d-container-owner-outside" title="The platform, from a declaration in Git">
+      <question>Who keeps the container of an application in execution: first start, restart and replacement? Constraint of the owner, 2026-12-25: kajenn does not depend on Flux or on another platform. One server can use the two options together.</question>
+      <option id="d-container-owner-outside" title="Something else: a platform, Docker Compose, systemd or a person">
         <list>
-          <item>Proposed for the first use. The server waits for the connection and needs no permission on the platform.</item>
+          <item>The server waits for the connection and needs no permission on the platform.</item>
           <item>The credential is stable and comes from the configuration.</item>
           <item>The server refuses the commands to start and stop that container. The list gives the state of its connection.</item>
           <item>A trial with two pods already works in this way, with the process of today.</item>
@@ -308,7 +308,7 @@ await self.server.kbus_call("/beta/total", {"order": 7})
         <list>
           <item>Direction given by the owner on 2026-12-25. The image is in the recipe, in one place.</item>
           <item>An application can be added to a running server.</item>
-          <item>The code for that platform is necessary first. The server needs the permission to create containers, limited to its own applications.</item>
+          <item>The code for that platform is necessary first. It is in a separate package that the recipe names, not in kajenn. The server needs the permission to create containers, limited to its own applications.</item>
         </list>
       </option>
     </decision>

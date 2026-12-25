@@ -33,7 +33,8 @@ A resolver travels as a resolver: it reads the environment of the process that
 receives it, and the payload does not hold its value. A class or a function
 travels as ``module:name``, thus the other process must be able to import it. A
 class written in ``config.py`` is a ``ConfigError`` that names it, and so is a
-value of a type that the payload cannot hold.
+value of a type that the payload cannot hold. A class that the recipe wrote as
+text is sent as a class: only the process of the application imports it.
 
 The payload is JSON, and each value that JSON cannot hold carries the name of
 its type. TYTX json is not used here: it gives back a tuple as a list, and the
@@ -56,6 +57,7 @@ from genro_bag import BagResolver
 from genro_bag.resolvers import EnvResolver
 
 from .builder import AsgiConfigBuilder
+from .elements import ClassName
 from .handler import ConfigError, ConfigurationHandler
 
 __all__ = ["ReceivedConfiguration", "dump_configuration", "load_configuration", "variable_names"]
@@ -208,7 +210,8 @@ def _describe(node: Any, path: str) -> dict[str, Any]:
 def _element(tag: str, path: str, attributes: dict[str, Any],
              children: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The JSON form of an element. ``_meta`` belongs to the grammar, which writes it again."""
-    encoded = {name: _encode(value, f"{path}.{name}")
+    encoded = {name: _encode(ClassName(value) if name == "handler_class" and isinstance(value, str)
+                             else value, f"{path}.{name}")
                for name, value in attributes.items() if name != "_meta"}
     return {"tag": tag, "attributes": encoded, "children": children or []}
 
@@ -218,6 +221,8 @@ def _encode(value: Any, path: str) -> Any:
     kind = type(value)
     if kind in PLAIN:
         return value
+    if kind is ClassName:
+        return ["reference", str(value)]
     if kind in AS_TEXT:
         return [kind.__name__, AS_TEXT[kind][0](value)]
     if kind in (list, tuple):

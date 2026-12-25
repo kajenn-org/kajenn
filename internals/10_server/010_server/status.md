@@ -150,8 +150,9 @@ Modules: `kbus_mixin.py`, `spawner.py`, `remote_application.py`,
   process `application:<code>` with a fresh URL, without waiting for the join.
   Before the lifespan ending message reaches the server, it stops the processes
   and closes the dispatcher.
-- **Join.** A spawned process calls `server.joined` with its well-known paths
-  and its pid. `_external_joined` re-indexes those paths through
+- **Join.** A spawned process calls `server.joined` with its well-known paths,
+  its pid, the broadcast hooks of its application and how the application takes
+  a websocket. The mount reads them from there, not from the class. `_external_joined` re-indexes those paths through
   `claim_well_known` and records the pid. A malformed `well_known` value and a
   path another application holds are refused with `kbus.Refused`.
 - **503 until joined.** `RemoteApplication` answers 503 while its process has
@@ -166,8 +167,9 @@ Modules: `kbus_mixin.py`, `spawner.py`, `remote_application.py`,
   runs the lifespan startup, and calls `server.joined`. Then it waits for
   SIGTERM, SIGINT or the loss of the connection, and runs the shutdown.
 - **The environment** of that process is not inherited. It holds
-  `SYSTEM_VARIABLES`, `KAJENN_VARIABLES`, the variables of the `EnvResolver`s
-  it receives, and those of `environment_names`.
+  `KAJENN_VARIABLES`, the variables of the `EnvResolver`s
+  it receives, and those of `environment_names`. `SubprocessSpawner` adds
+  `SYSTEM_VARIABLES`.
 - **`SubprocessSpawner`** runs each process as
   `python -P -m kajenn.remote --path <folder>...`. The URL travels in
   `KAJENN_KBUS_PARENT`, not on the command line. The relaunch backoff starts at

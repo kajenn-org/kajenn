@@ -39,6 +39,7 @@ import kbus
 from genro_tytx import from_tytx, to_tytx
 
 from .._http_metrics import ROUTE_SCOPE_KEY
+from ..application import broadcast_hook_names
 from ..application_parent import ApplicationParent
 from ..asgi_endpoint import BufferedAsgiEndpoint
 from ..auth.mixin import DEFAULT_CREDENTIAL_CACHE_TTL, AuthMixin
@@ -151,6 +152,10 @@ class RemoteParent(KBusServiceMixin, AuthMixin, PluginMixin, TaskMixin, Applicat
             "default_well_known": app.active_default_well_known(),
             "declared_tags": app.declared_tags,
             "system_users": app.system_users,
+            "broadcast_hooks": broadcast_hook_names(type(app)),
+            "serves_websocket": hasattr(app, "serve_websocket"),
+            "uses_session_websocket": getattr(app, "uses_session_websocket", False),
+            "uses_spa_visits": getattr(app, "uses_spa_visits", False),
             "pid": os.getpid(),
             "started": app.code not in self.lifespan.failed_startups})
 
