@@ -1,9 +1,10 @@
 # Avatar — current state
 
-**Version**: 0.3 · **Last Updated**: 2026-11-03 · **Status**: 🔴 evidence refreshed; design ratification unchanged
+**Version**: 0.4 · **Last Updated**: 2026-12-25 · **Status**: 🔴 evidence refreshed; design ratification unchanged
 
 Verified against source revision `63fb326` (develop baseline). Test references
 below identify the executable contracts; they are not a new coverage percentage.
+The `data` and bus record passages updated against `c22729c`.
 
 ## Identity value
 
@@ -18,12 +19,13 @@ The type itself steers no placement and creates no proposed
 connection-to-session link.
 
 `authenticate_credential` copies the `data` of the authentication route's
-answer into `avatar.data` (auth/mixin.py:149-151). `AuthSection.authenticate`
-answers `data: {}` (auth_section.py:133-139).
+answer into `avatar.data`. The `authenticate` and `avatar` routes of
+`AuthApplicationBase` answer there the person fields of the user record
+([`person_data`](../../../../src/kajenn/auth_app/auth_app.py#AuthApplicationBase.person_data)).
 
 ## Avatar on the bus
 
-`avatar_auth` turns an avatar into the bus record `{identity, tags}`. When the
+`avatar_auth` turns an avatar into the bus record `{identity, group, tags}`. When the
 avatar has data, the record adds `data` as TYTX json (remote_application.py:54-59).
 `avatar_from_auth` rebuilds the avatar from that record; a record without
 `data` leaves the data Bag empty (remote_application.py:62-69). Tests:

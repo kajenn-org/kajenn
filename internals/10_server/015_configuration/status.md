@@ -1,10 +1,11 @@
 # Configuration — current state
 
-**Version**: 0.4 · **Last Updated**: 2026-11-03 · **Status**: 🔴 evidence refreshed; design ratification unchanged
+**Version**: 0.5 · **Last Updated**: 2026-12-25 · **Status**: 🔴 evidence refreshed; design ratification unchanged
 
 Verified against source revision `63fb326` (develop baseline). Test references
 below identify the executable contracts; they are not a new coverage percentage.
-Authentication passages updated against `dfc3941`.
+Authentication passages updated against `dfc3941`, the runtime tree against
+`c22729c`.
 
 ## Recipe, grammar and precedence
 
@@ -88,25 +89,37 @@ Claim anchors: [`configuration`](../../../src/kajenn/config/elements.py#AsgiServ
 
 Behavior evidence: `tests/core/test_server_app_always_present.py::test_the_recipe_customises_without_app_class`, `test_a_class_that_is_not_a_server_application_is_refused`, `tests/core/test_external_application_streaming.py::test_an_answer_larger_than_one_frame_streams_through`.
 
-## The tree is read-only at runtime
+## What changes at runtime: the `applications` branch
 
 The general writable configuration tree remains unimplemented: there is no
-`apply_configuration` or handler mutator, and no server subscriber for dynamic
-application installation. `ConfigurationHandler` exposes reading only.
+`apply_configuration` or handler mutator, and `ConfigurationHandler` exposes
+reading only.
+
+One branch is live. `AsgiServer.watch_applications` subscribes to
+`applications`, reached as `server.application_nodes`: a node written there
+installs an application, a node taken away removes it, and a
+`plugin_configuration` block written or changed under an application runs that
+application's hook again. The change stays in the memory of the process. Nothing
+subscribes to the other sections.
 
 An application that applies settings of its own while running does so over its
 own subtree, with its own validation and its own lock. Nothing in the core
 commits such a change, and a bounded operation of that kind is not evidence
 that the general live-tree design has landed.
 
-Claim anchors: [`ConfigurationHandler`](../../../src/kajenn/config/handler.py#ConfigurationHandler).
+Claim anchors: [`ConfigurationHandler`](../../../src/kajenn/config/handler.py#ConfigurationHandler), [`watch_applications`](../../../src/kajenn/asgi_server.py#AsgiServer.watch_applications), [`application_nodes`](../../../src/kajenn/asgi_server.py#AsgiServer.application_nodes).
+
+Behavior evidence: `tests/core/test_live_applications.py::TestLiveApplications`, `tests/core/test_plugin_configuration.py::test_a_line_changed_on_a_running_server_is_applied`.
 
 ## Remaining design distance
 
 - **Survivable application failure.** design.md §5 describes an application
   that declares a failure of its own survivable, so that the server starts
-  without it. `BaseApplication` has no such declaration
-  ([application.py](../../../src/kajenn/application.py#BaseApplication)).
+  without it. The code has the opposite declaration, `mandatory`: when an
+  application gives up, a `mandatory` one closes the public part of the server
+  and any other is only removed
+  ([application.py](../../../src/kajenn/application.py#BaseApplication)). It does
+  not cover the construction:
   `AsgiServer` instantiates every configured application in `__init__`, and an
   exception there stops the construction
   ([asgi_server.py](../../../src/kajenn/asgi_server.py#AsgiServer._configured_kwargs)).

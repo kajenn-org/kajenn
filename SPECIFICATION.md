@@ -435,6 +435,8 @@ remain the detailed record). The 1d-wave-1 rulings, compressed:
 
 > Note 2026-10-14: superseded — there is no `login_page` route; `login` (JSON POST) is the only login route of `ServerApplication` (src/kajenn/server_app/server_app.py:307-308).
 
+> Note 2026-12-25: the login routes moved to the authentication application: `login` is a route of `AuthApplicationBase`, at `/_auth/login` (src/kajenn/auth_app/auth_app.py). `ServerApplication` has no login route.
+
 > Note 2026-10-14: superseded — the withdrawal by D31 was not carried out: a handler that declares `_request` is given the live `Request` by `RoutedApplication.bind_kwargs` (src/kajenn/routed_application.py:374-375, :396-403).
 
 **D24 — Login attaches identity in place: the session id never changes.**
@@ -455,6 +457,8 @@ cart, avatar — live in the process cache only); decide the write-back seam.
 > Note 2026-12-02: superseded — kajenn#170 (session fixation). A session has an `id` that never changes and a `token`, the cookie value. At the end of a request that changes the root identity or group, `SessionMiddleware` gives the session a new token (`SessionStore.renew_token`) and sends it with `Set-Cookie`. A token known before the login no longer leads to the session. The id, `data` and `meta` still survive the login. `/_auth/login` no longer answers `session_id`, and `/_auth/logout` deletes only the session of the request (src/kajenn/middleware/session.py, src/kajenn/session/store.py, src/kajenn/auth_app/auth_app.py).
 
 > Note 2026-10-14: superseded — `promote_session` does not exist: the login route calls `session.attach_avatar` directly (src/kajenn/server_app/server_app.py:379). `FileSessionStore` does not exist: the store is `MemorySessionStore` (src/kajenn/session/store.py:88), with a pickle snapshot on `save_session` (src/kajenn/session/mixin.py:64-76).
+
+> Note 2026-12-25: the login route that calls `attach_avatar` is in `AuthApplicationBase` (src/kajenn/auth_app/auth_app.py), not in `server_app.py`.
 
 **D25 — Invariant 10 enforced; `attach_instance` is transitional and will
 be removed.** The wave initially attached the zero-route `PasswordMethod`

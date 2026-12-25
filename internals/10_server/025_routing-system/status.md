@@ -1,6 +1,6 @@
 # Routing system — current state
 
-**Version**: 0.6 · **Last Updated**: 2026-11-03 · **Status**: 🔴 evidence refreshed; design ratification unchanged
+**Version**: 0.7 · **Last Updated**: 2026-12-25 · **Status**: 🔴 evidence refreshed; design ratification unchanged
 
 Verified against source revision `63fb326` (develop baseline), genro-routes
 0.30.1. Test references below identify the executable contracts; they are not a
@@ -28,11 +28,13 @@ absent when there is no identity. Every face supplies a channel:
 - The MCP transport sets `RoutedApplication.mcp_channel`, `"mcp"`, on the MCP POST and on each tool-call scope ([`McpTransport.handle`](../../../src/kajenn/applications/mcp.py#McpTransport.handle), [`McpTransport._invoke_tool`](../../../src/kajenn/applications/mcp.py#McpTransport._invoke_tool)).
 - A kbus frame carries the channel in `meta["channel"]`, and the receiver puts it on `kajenn.channel` (`kbus_mixin.py:489-490`, `:525`).
 
-No code passes a capabilities filter. Nothing in `src/` passes
-`env_capabilities` to a walk, nothing arms the `env` plugin, and nothing declares
-a `CapabilitiesSet`. The only reader of `env_requires` is the OpenAPI
-translator, which publishes it as `x-requires` (`translator.py:240-246`). That
-is schema metadata, not a filter.
+Capabilities filter through the `env` plugin, which every `RoutedApplication`
+plugs in its constructor. Its `capabilities` is a `ServerCapabilities`, evaluated
+when a request resolves the route. It declares one capability, `external_links`:
+the server has an `external_url`. A route written with
+`env_requires="external_links"` answers 404 on a server without it
+(`tests/test_external_url.py`, `tests/auth_app/test_oidc.py`). The OpenAPI
+translator also publishes `env_requires` as `x-requires`.
 
 `method_filters` passes the request's HTTP method as `openapi_method` when the
 request is on `http_channel` and did not come through the kbus. The `openapi`
@@ -47,10 +49,9 @@ shows the routes of every method. Tests:
 `::TestNotHttp::test_a_kbus_call_reaches_a_get_route`,
 `::TestNotHttp::test_discovery_still_lists_routes_of_every_method`.
 
-No code filters on capabilities. The owner statement of 2026-11-03 (design.md,
-header) says routes depend on auth tags and capabilities. The code passes tags
-and channel only (`routed_application.py:326-330`), and
-nothing produces a capabilities value per request.
+The owner statement of 2026-11-03 (design.md, header) says routes depend on auth
+tags and capabilities. The capabilities are facts of the server; nothing produces
+a capabilities value of the single request.
 
 Claim anchors: [`PluginMixin`](../../../src/kajenn/plugin_mixin.py#PluginMixin), [`RoutedApplication`](../../../src/kajenn/routed_application.py#RoutedApplication), [`execute`](../../../src/kajenn/routed_application.py#RoutedApplication.execute), [`authenticate_scope`](../../../src/kajenn/routed_application.py#RoutedApplication.authenticate_scope), [`discover`](../../../src/kajenn/routed_application.py#RoutedApplication.discover), [`auth_filters`](../../../src/kajenn/routed_application.py#RoutedApplication.auth_filters), [`method_filters`](../../../src/kajenn/routed_application.py#RoutedApplication.method_filters), [`deny_reason`](../../../src/kajenn/plugins/openapi/plugin.py#OpenAPIPlugin.deny_reason).
 
@@ -71,18 +72,22 @@ calls `server.arm_router` on that access only (`routed_application.py:171-183`).
 The plugin configuration is read at construction: `AsgiServer` passes
 `config.plugins_config()` as the `plugins` constructor kwarg
 (`asgi_server.py:209`), and `PluginMixin.__init__` resolves it into
-`_plugins_config` once (`plugin_mixin.py:94`). No code changes the plugins of an
-armed router: nothing in `src/` calls `set_plugin_enabled`, nothing re-reads the
-`plugins` section, and every `plug` and `configure` call runs in a constructor
+`_plugins_config` once (`plugin_mixin.py:94`). No code changes which plugins an
+armed router has: nothing in `src/` calls `set_plugin_enabled`, nothing re-reads
+the `plugins` section, and every `plug` call runs in a constructor
 or in `arm_router` — [`RoutedApplication.__init__`](../../../src/kajenn/routed_application.py#RoutedApplication.__init__)
 plugs `channel` and configures it with `channels=http_channel`, `"api"`;
 [`McpTransport.build_engine`](../../../src/kajenn/applications/mcp.py#McpTransport.build_engine)
 plugs nothing and builds the engine over the router the application already
 plugged.
 
-No code changes the plugins of an armed tree. The owner statement of 2026-11-03
-(design.md, header) says plugins can be configured dynamically. The code arms
-once and holds no path to a later change. genro-routes
+The options of a plugin on a route do change at runtime: the
+`plugin_configuration` lines of an application are written with
+`configure_route_plugin` at startup, and again when a line changes on a running
+server ([`configure_route_plugin`](../../../src/kajenn/routed_application.py#RoutedApplication.configure_route_plugin),
+`tests/core/test_plugin_configuration.py::test_a_line_changed_on_a_running_server_is_applied`).
+The set of plugins is armed once. The owner statement of 2026-11-03
+(design.md, header) says plugins can be configured dynamically. genro-routes
 0.30.1 provides `Router.plug`, `Router.set_plugin_enabled` and
 `Router.get_config` (`genro_routes/core/router.py:163`, `:300`, `:231`).
 
@@ -109,8 +114,8 @@ should not be declared complete from the removal of that old method alone.
 
 No code removes a branch. genro-routes 0.30.1 provides `remove_branch(name)` and
 `detach_instance(child)` (`genro_routes/core/base_router.py:665`, `:773`);
-nothing in `src/` calls either. The owner statement of 2026-11-03 (design.md,
-header) says applications can even be mounted and unmounted.
+nothing in `src/` calls either. Mounting and unmounting an application does not
+go through them: see [Applications status](../020_applications/status.md).
 
 See [OpenAPI status](../020_applications/openapi/status.md) for the schema and
 [MCP status](../020_applications/mcp/status.md) for protocol behavior.

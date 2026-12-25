@@ -1,9 +1,10 @@
 # Monitor — current state
 
-**Version**: 0.3 · **Last Updated**: 2026-11-03 · **Status**: 🔴 evidence refreshed; design ratification unchanged
+**Version**: 0.4 · **Last Updated**: 2026-12-25 · **Status**: 🔴 evidence refreshed; design ratification unchanged
 
 Verified against source revision `63fb326` (develop baseline). Test references
 below identify the executable contracts; they are not a new coverage percentage.
+Prometheus and pool passages updated against `c22729c`.
 
 ## Application contributions and admin gate
 
@@ -18,8 +19,11 @@ The section asks; it never imports the application it asks. An application
 outside the core contributes its projection through the same three methods.
 
 The current application projections are what these contributors return.
-Historical monitor/workbench branches, full pre-refactoring panel parity and
-Prometheus export are not established by this implementation. The local MkDocs
+Historical monitor/workbench branches and full pre-refactoring panel parity are
+not established by this implementation. The Prometheus export is another
+section, [`MetricsSection`](../../../../src/kajenn/server_app/server_sections/metrics_section.py#MetricsSection)
+at `/_server/metrics`, gated `SERVER_METRICS`
+(`tests/server_app/test_metrics_section.py`). The local MkDocs
 internals reader is a separate developer documentation tool.
 
 Tests: `tests/server_app/test_server_monitor.py::TestMonitorGate`,
@@ -54,11 +58,11 @@ names (`src/kajenn/server_app/server_sections/monitor_section.py:115-131`).
 
 Tests: `tests/server_app/test_server_monitor.py::TestSnapshot::test_server_facts`.
 
-## Pool metrics not shown
+## Pool metrics not in the snapshot
 
-`WorkPool.metrics` returns `{"total", "busy"}` (`src/kajenn/pool.py:65`). No
-code in `src/` reads it: the monitor snapshot does not include it. Its readers
-are in `tests/core/test_pool.py`.
+`WorkPool.metrics` returns `{"total", "busy"}`. The process metrics read it for
+`/_server/metrics` (`src/kajenn/_process_metrics.py:143`). The monitor snapshot
+does not include it.
 
 ## Source and test evidence
 

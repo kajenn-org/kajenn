@@ -1,9 +1,11 @@
 # Server — current state
 
-**Version**: 0.5 · **Last Updated**: 2026-11-03 · **Status**: 🔴 evidence refreshed; design ratification unchanged
+**Version**: 0.6 · **Last Updated**: 2026-12-25 · **Status**: 🔴 evidence refreshed; design ratification unchanged
 
 Verified against source revision `63fb326` (develop baseline). Test references
 below identify the executable contracts; they are not a new coverage percentage.
+Passages on the application set, startup and the live configuration updated
+against `c22729c`.
 
 ## Composition and application ownership
 
@@ -16,9 +18,18 @@ registry, the database handlers and the state come from its base class,
 application's exactly-once `server` property. It then indexes the
 application's `active_well_known()` through `claim_well_known`. A well-known
 path another application holds raises `ValueError`. An unknown `default` is a
-boot error. The configured application set is assembled at construction.
-No method removes an application: dynamic mount and unmount remain the design
-target, not an implemented lifecycle.
+boot error. The configured application set is assembled at construction and can
+change afterwards.
+
+`remove_application` disables an application, awaits its `on_remove`, then frees
+its code, mount and well-known paths. On `AsgiServer`, `watch_applications`
+subscribes to the `applications` branch of the live configuration
+(`application_nodes`): a node written there builds, registers and activates an
+application, a node taken away removes it. `remove_live(code)` takes the node
+away and waits. `ApplicationsSection` offers `add`, `ready`, `enable`, `disable`,
+`remove` and `list` under `/_server/applications/`. A disabled application
+answers 503. `_server` is never disabled nor removed. A `spawner` application is
+added only when the server started a dispatcher at boot.
 
 `AsgiServer` composes `KBusMixin`, `AuthMixin`, `SessionMixin`,
 `MiddlewareMixin`, `PluginMixin`, `StorageMixin` and `TaskMixin` over that base.
@@ -32,7 +43,9 @@ Explicit constructor kwargs override configured values per kwarg.
 
 Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`ApplicationParent`](../../../src/kajenn/application_parent.py#ApplicationParent), [`WorkPool`](../../../src/kajenn/pool.py#WorkPool), [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`RequestRegistry`](../../../src/kajenn/request_registry.py#RequestRegistry), [`register_application`](../../../src/kajenn/server.py#BaseServer.register_application), [`claim_well_known`](../../../src/kajenn/server.py#BaseServer.claim_well_known), [`AsgiServer`](../../../src/kajenn/asgi_server.py#AsgiServer), [`_server` appended](../../../src/kajenn/asgi_server.py#AsgiServer.__init__), [`SiteHome`](../../../src/kajenn/site_home.py#SiteHome).
 
-Behavior evidence: `tests/core/test_server_app_always_present.py::TestTheKwargsRoad::test_a_bare_server_has_the_management_application`, `tests/core/test_remote_process.py::test_the_process_is_not_a_server`.
+Application set: [`remove_application`](../../../src/kajenn/server.py#BaseServer.remove_application), [`watch_applications`](../../../src/kajenn/asgi_server.py#AsgiServer.watch_applications), [`remove_live`](../../../src/kajenn/asgi_server.py#AsgiServer.remove_live), [`ApplicationsSection`](../../../src/kajenn/server_app/server_sections/applications_section.py#ApplicationsSection).
+
+Behavior evidence: `tests/core/test_live_applications.py::TestLiveApplications`, `tests/core/test_server_app_always_present.py::TestTheKwargsRoad::test_a_bare_server_has_the_management_application`, `tests/core/test_remote_process.py::test_the_process_is_not_a_server`.
 
 ## Demux and HTTP lifecycle
 
@@ -111,11 +124,19 @@ Claim anchors: [`on_websocket`](../../../src/kajenn/server.py#BaseServer.on_webs
 ## Startup and bounded shutdown
 
 `Lifespan.startup` first opens every database handler. A handler whose `open`
-raises becomes a `FatalBootError`. Then it runs application hooks in
-registration order. Ordinary hook exceptions are logged and isolated.
-`FatalBootError` on startup, from a hook or from a handler `open`, closes the
-handlers already opened, emits `lifespan.startup.failed` and stops the
-sequence. Shutdown changes the state to `shutdown_mode` when it is still
+raises becomes a `FatalBootError`. Then it broadcasts `plugin_configuration`. An
+application already enabled runs `on_startup` in registration order: every
+application on a bare `BaseServer`, only `_server` on `AsgiServer`. Each other
+application is activated in a task of its own that the startup does not wait
+for: `on_startup`, then `application_ready`, which enables it. A hook that raises
+there, `FatalBootError` included, is logged and leaves the application disabled.
+An application gives up with `application_failed`: it is removed, and a
+`mandatory` one closes the public part of the server.
+`FatalBootError` from a handler `open`, or from the hook of an application
+already enabled, closes the handlers already opened, emits
+`lifespan.startup.failed` and stops the sequence. With
+`abort_on_fatal_boot_error=False` a failed `open` leaves only `_server` and
+`_auth` answering instead. Shutdown changes the state to `shutdown_mode` when it is still
 running, awaits the request registry drain for at most
 `SHUTDOWN_DRAIN_TIMEOUT_SECONDS` (10 seconds), then runs hooks in reverse.
 After the hooks it closes every database handler; a `close` that raises is
@@ -131,7 +152,7 @@ process-exit deadline. The pool shutdown still waits for executor work.
 
 Claim anchors: [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`FatalBootError`](../../../src/kajenn/lifespan.py#FatalBootError), [`lifespan`](../../../src/kajenn/application_parent.py#ApplicationParent.lifespan), [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`shutdown_timeout_seconds`](../../../src/kajenn/server.py#BaseServer.shutdown_timeout_seconds), [`AsgiServer`](../../../src/kajenn/asgi_server.py#AsgiServer).
 
-Behavior evidence: [`startup`](../../../src/kajenn/lifespan.py#Lifespan.startup), [`shutdown`](../../../src/kajenn/lifespan.py#Lifespan.shutdown), [`_run_hook`](../../../src/kajenn/lifespan.py#Lifespan._run_hook), `tests/core/test_db.py::test_a_failed_open_stops_the_startup_and_closes_what_was_opened`, `tests/core/test_lifespan.py::test_a_fatal_startup_failure_stops_the_server`.
+Behavior evidence: [`startup`](../../../src/kajenn/lifespan.py#Lifespan.startup), [`shutdown`](../../../src/kajenn/lifespan.py#Lifespan.shutdown), [`_run_hook`](../../../src/kajenn/lifespan.py#Lifespan._run_hook), `tests/core/test_db.py::test_a_failed_open_stops_the_startup_and_closes_what_was_opened`, `tests/core/test_lifespan.py::TestFatalBoot::test_a_fatal_startup_failure_stops_the_server`, `tests/core/test_live_applications.py::TestBoot`, `::TestFatalBoot`.
 
 ## External applications over kbus
 
@@ -198,16 +219,10 @@ Behavior evidence: `tests/core/test_external_application.py::test_a_mount_whose_
 
 ## Remaining design distance
 
-The configuration handler has no general `apply_configuration` mutator or
-subscribers that mount/unmount applications. A narrower apply mechanism owned
-by one application over its own subtree does not deliver that server-wide
-design. Historical D7's empty
+The configuration handler has no general `apply_configuration` mutator: only the
+`applications` branch of the live configuration has a subscriber. Historical D7's empty
 socket and August coverage figures describe earlier revisions, not this one.
 
-- **Installed set changed while running.** design.md describes an installed
-  set that is not sealed. The code has no method that removes an application.
-  The `register_application` docstring states that the set is fixed at
-  construction ([server.py](../../../src/kajenn/server.py#BaseServer.register_application)).
 - **Internal server.** design.md describes an internal server composed without
   the authentication layer. No such class exists: `AsgiServer` is the only
   shipped composition, and it includes `AuthMixin`
@@ -244,6 +259,7 @@ design distance, not an executable contract.
 - [tests/core/test_hidden_paths.py](../../../tests/core/test_hidden_paths.py)
 - [tests/core/test_well_known.py](../../../tests/core/test_well_known.py)
 - [tests/core/test_lifespan.py](../../../tests/core/test_lifespan.py)
+- [tests/core/test_live_applications.py](../../../tests/core/test_live_applications.py)
 - [tests/core/test_db.py](../../../tests/core/test_db.py)
 - [tests/core/test_pool.py](../../../tests/core/test_pool.py)
 - [tests/core/test_request_registry.py](../../../tests/core/test_request_registry.py)
