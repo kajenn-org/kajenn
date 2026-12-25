@@ -21,6 +21,9 @@ the hub's runtime (one server event loop).
 
 from __future__ import annotations
 
+import asyncio
+import threading
+
 from kajenn.tasks import EventHub
 from kajenn.tasks.hub import QUEUE_MAXSIZE
 
@@ -97,3 +100,36 @@ class TestUnsubscribe:
         again = hub.subscribe("s1")
         assert again is not queue
         assert again.empty()
+
+
+class TestPublishFromAThread:
+    """A sync handler publishes from a pool thread."""
+
+    async def test_a_waiting_subscriber_is_woken(self) -> None:
+        # wf:contract: publish called off the event loop wakes a subscriber that waits on an
+        # wf:contract: idle loop, and the events of one thread arrive in order (#177).
+        hub = EventHub()
+        queue = hub.subscribe("s1")
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+
+        def publish() -> None:
+            hub.publish("s1", 1)
+            hub.publish("s1", 2)
+
+        timer = threading.Timer(0.1, publish)
+        timer.start()
+        # The timeout is the only other thing that can wake the loop.
+        async with asyncio.timeout(5):
+            assert [await queue.get(), await queue.get()] == [1, 2]
+        assert loop.time() - started < 2
+        timer.join()
+
+    def test_publish_after_the_loop_closed_is_a_noop(self) -> None:
+        hub = EventHub()
+
+        async def subscribe() -> None:
+            hub.subscribe("s1")
+
+        asyncio.run(subscribe())
+        hub.publish("s1", 1)        # must not raise
