@@ -202,7 +202,13 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
       </table>
       <p>The path stays <c>applications.alfa</c>. Thus <c>self.config("parameters.title")</c> does not change.</p>
       <fact source="src/kajenn/auth/mixin.py:114" method="read" verified="2026-12-25">The process reads today <c>cache_ttl</c> from the <c>_auth</c> branch. The server must send this value separately.</fact>
-      <p>Tested on 2026-12-25 in one process: the configuration, sent as tags, attributes and children, gives the same values after the rebuild. Classes travel as text, resolvers as resolvers.</p>
+      <p>Tested on 2026-12-25 between two processes: the configuration gives the same values after the rebuild. Classes travel as text, resolvers as resolvers.</p>
+      <list>
+        <item>A section that is not sent is absent complete: literal values, default values of a resolver and names of variables.</item>
+        <item>All that is in <c>applications.alfa</c> reaches <c>alfa</c>, also a literal secret and the default value of a resolver. Do not write a secret of the server there.</item>
+        <item>Kajenn has no login client per application today. When it has one, its secret must have a place that is not sent.</item>
+        <item>The process loads only the answer to its own request, on the connection that it opened to the server. It refuses a configuration that arrives in another way. With <c>wss</c>, it verifies the certificate of the server first.</item>
+      </list>
     </section>
 
     <section title="Border between the server and the process">
@@ -369,13 +375,24 @@ await self.server.kbus_call("/beta/total", {"order": 7})
       </option>
     </decision>
 
-    <decision id="d-environment" status="open">
+    <decision id="d-environment" status="decided">
       <question>Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.</question>
       <option id="d-environment-declared" title="The variables of the system, the variables that its configuration reads, and the names listed in the recipe">
-        <p>Proposed. The list is for the code and the libraries that read <c>os.environ</c>. The word in the recipe has no name.</p>
+        <p>The list is for the code and the libraries that read <c>os.environ</c>. The word in the recipe has no name.</p>
       </option>
       <option id="d-environment-all" title="All of them, as today">
         <p>Nothing breaks. The application can read the secrets of the server.</p>
+      </option>
+      <choice option="d-environment-declared" by="GP" date="2026-12-25"/>
+    </decision>
+
+    <decision id="d-shared-sections" status="open">
+      <question>Which values of the shared sections does an application receive? Today it receives the key of the storage and the address of each database of the server, also when it does not use them.</question>
+      <option id="d-shared-sections-all" title="All of them, complete">
+        <p>The value of <c>spawner</c> is sufficient. A literal secret or a default value in <c>storage</c> or <c>databases</c> reaches each remote application.</p>
+      </option>
+      <option id="d-shared-sections-named" title="Only the ones that the recipe names for that application">
+        <p>A secret reaches only the application that needs it. The recipe must name them for each remote application that uses them.</p>
       </option>
     </decision>
 

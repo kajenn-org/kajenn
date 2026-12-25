@@ -229,7 +229,12 @@ The path stays `applications.alfa`. Thus `self.config("parameters.title")` does 
 
 - `READ` `src/kajenn/auth/mixin.py:114` · 2026-12-25 — The process reads today `cache_ttl` from the `_auth` branch. The server must send this value separately.
 
-Tested on 2026-12-25 in one process: the configuration, sent as tags, attributes and children, gives the same values after the rebuild. Classes travel as text, resolvers as resolvers.
+Tested on 2026-12-25 between two processes: the configuration gives the same values after the rebuild. Classes travel as text, resolvers as resolvers.
+
+- A section that is not sent is absent complete: literal values, default values of a resolver and names of variables.
+- All that is in `applications.alfa` reaches `alfa`, also a literal secret and the default value of a resolver. Do not write a secret of the server there.
+- Kajenn has no login client per application today. When it has one, its secret must have a place that is not sent.
+- The process loads only the answer to its own request, on the connection that it opened to the server. It refuses a configuration that arrives in another way. With `wss`, it verifies the certificate of the server first.
 
 #### Border between the server and the process
 
@@ -306,9 +311,13 @@ The new classes and the new command have no name. The owner gives the names.
 - **d-platform-place** `proposed` — Where does the recipe say which platform executes the commands of `/_server/host/`?
    1. **One time, in the configuration of the server**: Proposed. The same recipe runs on a different platform with one changed value. An application with `spawner="subprocess"` is a child process. An application with an image is started by that platform. The two together are an error at boot. Without the two, the application stays in process.
    2. **On each application, with the value of spawner**: One server can use child processes and containers together. A change of platform changes each application.
-- **d-environment** `open` — Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.
-   1. **The variables of the system, the variables that its configuration reads, and the names listed in the recipe**: Proposed. The list is for the code and the libraries that read `os.environ`. The word in the recipe has no name.
+- **d-environment** `decided` — Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.
+   1. **The variables of the system, the variables that its configuration reads, and the names listed in the recipe**: The list is for the code and the libraries that read `os.environ`. The word in the recipe has no name.
    2. **All of them, as today**: Nothing breaks. The application can read the secrets of the server.
+   → Choice: **The variables of the system, the variables that its configuration reads, and the names listed in the recipe** (GP, 2026-12-25)
+- **d-shared-sections** `open` — Which values of the shared sections does an application receive? Today it receives the key of the storage and the address of each database of the server, also when it does not use them.
+   1. **All of them, complete**: The value of `spawner` is sufficient. A literal secret or a default value in `storage` or `databases` reaches each remote application.
+   2. **Only the ones that the recipe names for that application**: A secret reaches only the application that needs it. The recipe must name them for each remote application that uses them.
 - **d-foreign-applications** `open` — Applications not written with kajenn (WSGI, or ASGI such as Django) do not use `self.server`. Do they get a process with kbus only?
    1. **Yes, as separate work after this proposal**: Proposed. The part that receives the requests from kbus is separate from the fake parent, thus it can be used again.
    2. **No**

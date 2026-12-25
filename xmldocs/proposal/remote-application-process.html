@@ -281,7 +281,13 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
       </table></div>
       <p>The path stays <code>applications.alfa</code>. Thus <code>self.config("parameters.title")</code> does not change.</p>
       <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/auth/mixin.py:114</code><span class="muted">2026-12-25</span></div><div>The process reads today <code>cache_ttl</code> from the <code>_auth</code> branch. The server must send this value separately.</div></div>
-      <p>Tested on 2026-12-25 in one process: the configuration, sent as tags, attributes and children, gives the same values after the rebuild. Classes travel as text, resolvers as resolvers.</p>
+      <p>Tested on 2026-12-25 between two processes: the configuration gives the same values after the rebuild. Classes travel as text, resolvers as resolvers.</p>
+      <ul>
+        <li>A section that is not sent is absent complete: literal values, default values of a resolver and names of variables.</li>
+        <li>All that is in <code>applications.alfa</code> reaches <code>alfa</code>, also a literal secret and the default value of a resolver. Do not write a secret of the server there.</li>
+        <li>Kajenn has no login client per application today. When it has one, its secret must have a place that is not sent.</li>
+        <li>The process loads only the answer to its own request, on the connection that it opened to the server. It refuses a configuration that arrives in another way. With <code>wss</code>, it verifies the certificate of the server first.</li>
+      </ul>
     </section>
 
     <section class="section"><h3>Border between the server and the process</h3>
@@ -398,10 +404,16 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
         <p>One server can use child processes and containers together. A change of platform changes each application.</p>
       </li></ol></div>
 
-    <div class="box decision decision-open" id="d-environment"><div class="box-head"><span class="tag tag-open">open</span><span class="muted">d-environment</span></div><div class="question">Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.</div><ol class="options"><li id="d-environment-declared"><b>The variables of the system, the variables that its configuration reads, and the names listed in the recipe</b>
-        <p>Proposed. The list is for the code and the libraries that read <code>os.environ</code>. The word in the recipe has no name.</p>
+    <div class="box decision decision-decided" id="d-environment"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-environment</span></div><div class="question">Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.</div><ol class="options"><li id="d-environment-declared" class="chosen"><b>The variables of the system, the variables that its configuration reads, and the names listed in the recipe</b>
+        <p>The list is for the code and the libraries that read <code>os.environ</code>. The word in the recipe has no name.</p>
       </li><li id="d-environment-all"><b>All of them, as today</b>
         <p>Nothing breaks. The application can read the secrets of the server.</p>
+      </li></ol><div class="choice"><b>Choice: The variables of the system, the variables that its configuration reads, and the names listed in the recipe</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
+    <div class="box decision decision-open" id="d-shared-sections"><div class="box-head"><span class="tag tag-open">open</span><span class="muted">d-shared-sections</span></div><div class="question">Which values of the shared sections does an application receive? Today it receives the key of the storage and the address of each database of the server, also when it does not use them.</div><ol class="options"><li id="d-shared-sections-all"><b>All of them, complete</b>
+        <p>The value of <code>spawner</code> is sufficient. A literal secret or a default value in <code>storage</code> or <code>databases</code> reaches each remote application.</p>
+      </li><li id="d-shared-sections-named"><b>Only the ones that the recipe names for that application</b>
+        <p>A secret reaches only the application that needs it. The recipe must name them for each remote application that uses them.</p>
       </li></ol></div>
 
     <div class="box decision decision-open" id="d-foreign-applications"><div class="box-head"><span class="tag tag-open">open</span><span class="muted">d-foreign-applications</span></div><div class="question">Applications not written with kajenn (WSGI, or ASGI such as Django) do not use <code>self.server</code>. Do they get a process with kbus only?</div><ol class="options"><li id="d-foreign-applications-separate"><b>Yes, as separate work after this proposal</b>
