@@ -44,6 +44,8 @@ from kajenn.config.transport import dump_configuration
 from kajenn.remote import entry as entry_module
 from kajenn.remote.entry import ServerEntry
 
+from tests.conftest import measured
+
 SHOP = '''
 import asyncio
 import os
@@ -162,10 +164,10 @@ class Platform:
         with self.output.open("ab") as output:
             process = await asyncio.create_subprocess_exec(
                 sys.executable, "-P", "-m", "kajenn.remote", "--path", str(self.folder), *options,
-                stdout=output, stderr=output, env={
+                stdout=output, stderr=output, env=measured({
                     "PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "SHOP_PLAN": plan,
                     "KAJENN_KBUS_PARENT": f"ws://shop@127.0.0.1:{self.port}/kbus",
-                    "KAJENN_WORKER_CREDENTIAL_FILE": str(self.credential), **variables})
+                    "KAJENN_WORKER_CREDENTIAL_FILE": str(self.credential), **variables}))
         self.processes.append(process)
         return process
 

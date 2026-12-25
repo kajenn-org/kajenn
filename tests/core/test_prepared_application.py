@@ -39,6 +39,7 @@ from kajenn import AsgiServer, Avatar, kbus_mixin
 from kajenn.config.transport import dump_configuration
 from kajenn.worker_credential import WorkerCredential
 
+from tests.conftest import measured
 from .test_external_application import running
 from .test_remote_process_border import ADMIN, Client, answers, ask, until
 
@@ -139,7 +140,7 @@ class Platform:
             process = await asyncio.create_subprocess_exec(
                 sys.executable, "-P", "-m", "kajenn.remote", "--wait", "--path", str(self.folder),
                 stdout=output, stderr=output,
-                env={"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], **entry})
+                env=measured({"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], **entry}))
         self.processes.append(process)
         return process
 
