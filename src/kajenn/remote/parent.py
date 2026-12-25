@@ -137,6 +137,10 @@ class RemoteParent(KBusServiceMixin, AuthMixin, PluginMixin, TaskMixin, Applicat
 
     # ── what goes to the server ────────────────────────────────────────
 
+    def use_member(self, member: kbus.Member) -> None:
+        """Reach the server with ``member``: the previous connection is lost."""
+        self._kbus_member = member
+
     async def join(self, started: bool) -> None:
         """Tell the server that the startup ended, with what the application declares.
 

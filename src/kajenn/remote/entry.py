@@ -37,7 +37,10 @@ import kbus
 from ..kbus_service import PROTOCOL, SERVER_MEMBER
 from ..spawner import OPTIONS_VARIABLE, PARENT_VARIABLE
 
-__all__ = ["ATTEMPT_TIMEOUT", "CREDENTIAL_FILE_VARIABLE", "CredentialUnavailable", "ServerEntry"]
+__all__ = [
+    "ATTEMPT_TIMEOUT", "CREDENTIAL_FILE_VARIABLE", "ConfigurationChanged", "CredentialUnavailable",
+    "ServerEntry",
+]
 
 #: The environment variable with the path of the file that holds the credential.
 CREDENTIAL_FILE_VARIABLE = "KAJENN_WORKER_CREDENTIAL_FILE"
@@ -51,6 +54,9 @@ ATTEMPT_TIMEOUT = 10.0
 FIRST_PAUSE = 1.0
 LONGEST_PAUSE = 30.0
 
+#: Seconds that ``enter_again`` can take. It covers a restart of the server.
+REENTRY_TIMEOUT = 30.0
+
 #: Seconds after which the log repeats a reason that did not change.
 SAME_REASON_INTERVAL = 300.0
 
@@ -60,6 +66,10 @@ Handler = Callable[[kbus.Message, Any], Awaitable[None]]
 
 class CredentialUnavailable(Exception):
     """The file of the credential is not there, cannot be read or holds nothing."""
+
+
+class ConfigurationChanged(Exception):
+    """The server has another configuration than the one the application is built from."""
 
 
 class ServerEntry:
@@ -138,3 +148,18 @@ class ServerEntry:
                 logged = reason, now
             await asyncio.sleep(pause * random.uniform(0.5, 1))
             pause = min(pause * 2, LONGEST_PAUSE)
+
+    async def enter_again(self, handler: Handler, configuration: bytes) -> kbus.Member:
+        """``enter`` for a process that already built its application from ``configuration``.
+
+        ``ConfigurationChanged`` when the server answers another one, and
+        ``TimeoutError`` after ``REENTRY_TIMEOUT`` seconds: a process does not
+        wait longer with an application in it.
+        """
+        async with asyncio.timeout(REENTRY_TIMEOUT):
+            member, answered = await self.enter(handler)
+        if answered != configuration:
+            member.connected.abort()
+            raise ConfigurationChanged(
+                f"the configuration of {self.code!r} changed while the application started")
+        return member

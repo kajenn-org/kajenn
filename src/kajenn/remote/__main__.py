@@ -32,6 +32,11 @@ repeats these two steps until the server answers. After them it does not wait
 any more: when ``on_startup`` raises it tells the server and ends with code 1,
 and when it loses the connection it ends. The platform starts it again.
 
+One loss does not end it: the one during the startup of the application. An
+``on_startup`` that blocks the event loop does not answer the pings of the
+server, which then closes the connection. The process enters again after the
+startup, and does not build the application a second time.
+
 ``KAJENN_WORKER_PROBE_PORT`` opens a port with the two answers of
 ``ProbeServer``. Without it the process opens no listener.
 ``KAJENN_WORKER_STARTUP_TIMEOUT`` is how many seconds the construction of the
@@ -43,6 +48,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import logging
 import os
 import signal
 import sys
@@ -58,6 +64,8 @@ from ..lifespan import FatalBootError
 from .entry import ATTEMPT_TIMEOUT, ServerEntry
 from .health import Health, ProbeServer
 from .parent import RemoteParent
+
+logger = logging.getLogger(__name__)
 
 #: The environment variables of the probes, and the default of the second one.
 PROBE_PORT_VARIABLE = "KAJENN_WORKER_PROBE_PORT"
@@ -117,7 +125,20 @@ async def serve(folders: list[str], wait: bool) -> int:
             if wait and not started:
                 await tell_failure(parent)
                 return 1
-            await parent.join(started)
+            try:
+                await parent.join(started)
+            except kbus.LinkLost:
+                if not wait:
+                    raise
+                logger.warning("application %r lost its server while it started: it enters again",
+                               entry.code)
+                entering_again = asyncio.create_task(entry.enter_again(handler, configuration))
+                await first_of(entering_again, asyncio.create_task(stop.wait()))
+                if entering_again.cancelled():
+                    return 0
+                member = entering_again.result()
+                parent.use_member(member)
+                await parent.join(started)
             if started:
                 health.serving()
             await first_of(asyncio.create_task(member.connected.wait_closed()),

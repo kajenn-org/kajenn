@@ -62,6 +62,8 @@ class Shop(RoutedApplication):
         print("on_startup", flush=True)
         if PLAN == "slow":
             time.sleep(17)
+        while PLAN.startswith("until ") and not os.path.exists(PLAN[6:]):
+            time.sleep(0.05)
         if PLAN == "endless":
             await asyncio.Event().wait()
         if PLAN == "fatal":
@@ -131,6 +133,11 @@ class Platform:
         await dispatcher.listen(f"ws://127.0.0.1:{self.port}/kbus")
         self.member = kbus.Member("server", secret="s", handler=self.answer)
         await self.member.connect(dispatcher)
+
+    async def disconnect(self) -> None:
+        """Drop the connection of the process, as a server does when no ping is answered."""
+        self.dispatcher.disconnect("shop", self.dispatcher.connection_id("shop"))
+        await until(lambda: self.dispatcher.connection_id("shop") is None)
 
     async def stop_server(self) -> None:
         if self.dispatcher is not None:
@@ -329,6 +336,68 @@ async def test_a_failed_startup_ends_the_process_without_a_confirmation(platform
     await platform.start_server()
     process = await platform.start("--wait", plan="needs /nowhere")
     assert await ended(process, 25) == 1
+
+
+@pytest.fixture
+async def building(platform):
+    """A process whose ``on_startup`` blocks the event loop until ``built`` is there."""
+    await platform.start_server()
+    built = platform.folder / "built"
+    process = await platform.start("--wait", plan=f"until {built}",
+                                   KAJENN_WORKER_PROBE_PORT=str(platform.probes))
+    await until(lambda: "on_startup" in platform.log)
+    return process, built
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+async def test_a_connection_lost_during_the_startup_does_not_build_again(
+        platform, building, restarted):
+    process, built = building
+    await platform.disconnect()
+    if restarted:
+        await platform.stop_server()
+        platform.credential.write_text("second\n")
+        await platform.start_server("second")
+    built.touch()
+    await platform.serves(process)
+    assert await platform.states() == (200, 200)
+    assert platform.log.count("on_startup") == 1
+    assert "on_shutdown" not in platform.log
+    process.terminate()
+    assert await asyncio.wait_for(process.wait(), 10) == 0
+
+
+async def test_another_configuration_after_the_startup_ends_the_process(platform, building):
+    process, built = building
+    await platform.disconnect()
+    await platform.stop_server()
+    (platform.folder / "config.py").write_text(RECIPE.replace('mount="shop"', 'mount="store"'))
+    platform.configuration = dump_configuration(
+        AsgiServer(config=str(platform.folder / "config.py")).config, "shop")
+    await platform.start_server()
+    built.touch()
+    assert await asyncio.wait_for(process.wait(), 10) == 1
+    assert "the configuration of 'shop' changed" in platform.log
+    assert platform.log.count("on_shutdown") == 1
+    assert platform.joined == []
+
+
+async def test_sigterm_ends_the_process_that_enters_again(platform, building):
+    process, built = building
+    await platform.disconnect()
+    await platform.stop_server()
+    built.touch()
+    await until(lambda: "it enters again" in platform.log)
+    process.terminate()
+    assert await asyncio.wait_for(process.wait(), 5) == 0
+    assert platform.log.count("on_shutdown") == 1
+
+
+async def test_a_built_application_waits_for_its_server_a_limited_time(platform, monkeypatch):
+    monkeypatch.setattr(entry_module, "REENTRY_TIMEOUT", 0.3)
+    entry = ServerEntry({"KAJENN_KBUS_PARENT": f"ws://shop:first@127.0.0.1:{platform.port}/kbus"})
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(entry.enter_again(None, platform.configuration), 5)
 
 
 async def test_without_wait_a_failed_startup_leaves_the_process_connected(platform):

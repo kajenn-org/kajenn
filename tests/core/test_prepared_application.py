@@ -186,8 +186,8 @@ async def serves(server: AsgiServer, process: asyncio.subprocess.Process) -> Non
     await until(by_process)
 
 
-async def ended(process: asyncio.subprocess.Process) -> int:
-    return await asyncio.wait_for(process.wait(), 15)
+async def ended(process: asyncio.subprocess.Process, seconds: float = 15) -> int:
+    return await asyncio.wait_for(process.wait(), seconds)
 
 
 async def command(server: AsgiServer, name: str, code: str = "shop") -> Any:
@@ -235,6 +235,18 @@ async def test_a_second_process_waits_and_replaces_the_first(platform):
         await serves(server, await platform.start())
 
 
+async def test_a_process_that_loses_the_server_while_it_starts_enters_again(platform):
+    async with running(platform.config(), wait=False) as server:
+        slow = platform.flag("slow")
+        process = await platform.start()
+        await platform.builds(process)
+        server.kbus_dispatcher.disconnect("shop", server.kbus_dispatcher.connection_id("shop"))
+        await until(lambda: server.kbus_dispatcher.connection_id("shop") is None)
+        slow.unlink()
+        await serves(server, process)
+        assert await losses(server) == {}
+
+
 async def test_the_process_enters_again_after_the_server_restarts(platform):
     async with running(platform.config(), wait=False) as server:
         first = await platform.start()
@@ -257,7 +269,9 @@ async def test_a_new_credential_expels_who_entered_with_the_old_one(platform, mo
         if slow is not None:
             slow.unlink()
         await serves(server, new)
-        await ended(old)
+        # One that was building tries to enter again for 30 seconds, then ends.
+        await ended(old, 15 if slow is None else 45)
+        assert await pid(server) == new.pid
         assert refused.returncode is None
         assert await losses(server) == ({"credential_changed": 1.0} if slow is None else {})
 
