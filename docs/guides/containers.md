@@ -142,6 +142,10 @@ every 10 seconds.
 3. The process reads its file at each attempt. It enters when the two copies are
    equal. The pause between two attempts is 30 seconds at most.
 
+These steps are for a process that serves. A process that is still in its
+`on_startup` loses its connection too, but it does not start again: it enters
+with the new value when `on_startup` ends.
+
 The mount answers 503 in the meantime. The other applications do not notice.
 Kubernetes writes a changed Secret in the containers after some time, often
 about one minute: the interruption can last that long.
@@ -160,6 +164,8 @@ application comes back.
   then it ends.
 - After such a block, a call to the server inside the same `on_startup` fails.
   Use `await asyncio.to_thread(...)` for long blocking work.
+- A process that receives SIGTERM during `on_startup` ends when `on_startup`
+  does. It does not serve.
 - Code in C that keeps the GIL also stops the thread of the probes. After about
   15 seconds without an answer Kubernetes starts the container again.
 

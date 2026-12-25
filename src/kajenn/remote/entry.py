@@ -96,17 +96,20 @@ class ServerEntry:
 
     @property
     def credential(self) -> str:
-        """The credential to enter with now; ``CredentialUnavailable`` when there is none."""
+        """The credential to enter with now; ``CredentialUnavailable`` when there is none.
+
+        The text of the error goes in the log: it does not have the path.
+        """
         if self.credential_file is None:
             return self._url_credential
         try:
             credential = Path(self.credential_file).read_text().strip()
         except (OSError, UnicodeDecodeError) as failure:
             raise CredentialUnavailable(
-                f"the credential file {self.credential_file} cannot be read: "
+                f"the file that {CREDENTIAL_FILE_VARIABLE} names cannot be read: "
                 f"{type(failure).__name__}") from None
         if not credential:
-            raise CredentialUnavailable(f"the credential file {self.credential_file} is empty")
+            raise CredentialUnavailable(f"the file that {CREDENTIAL_FILE_VARIABLE} names is empty")
         return credential
 
     async def attempt(self, handler: Handler) -> tuple[kbus.Member, bytes]:

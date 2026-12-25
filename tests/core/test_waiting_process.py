@@ -66,6 +66,8 @@ class Shop(RoutedApplication):
             time.sleep(17)
         while PLAN.startswith("until ") and not os.path.exists(PLAN[6:]):
             time.sleep(0.05)
+        while PLAN.startswith("awaits ") and not os.path.exists(PLAN[7:]):
+            await asyncio.sleep(0.05)
         if PLAN == "endless":
             await asyncio.Event().wait()
         if PLAN == "fatal":
@@ -120,7 +122,7 @@ class Platform:
         self.configuration = dump_configuration(AsgiServer(config=str(folder / "config.py")).config,
                                                 "shop")
         self.port, self.probes = free_port(), free_port()
-        self.credential = folder / "credential"
+        self.credential = folder / "secret-of-shop"
         self.credential.write_text("first\n")
         self.output = folder / "output"
         self.asked: list[str] = []
@@ -275,14 +277,19 @@ async def test_a_credential_changed_during_the_wait_is_read_again(platform):
     platform.credential.unlink()
     process = await platform.start("--wait")
     await until(lambda: "cannot be read" in platform.log)
-    platform.credential.write_text("")
+    assert "FileNotFoundError" in platform.log
+    platform.credential.write_text(" \n")
     await until(lambda: "is empty" in platform.log)
+    platform.credential.write_bytes(b"\xff\xfe")
+    await until(lambda: "UnicodeDecodeError" in platform.log)
     platform.credential.write_text("first")
     await until(lambda: "Rejected" in platform.log)
     assert "on_startup" not in platform.log and platform.asked == []
     platform.credential.write_text("second\n")
     await platform.serves(process)
-    assert "second" not in platform.log
+    assert "application 'shop' waits for its server" in platform.log
+    for private in ("first", "second", str(platform.folder), "secret-of-shop"):
+        assert private not in platform.log
 
 
 async def test_a_refused_protocol_is_asked_again(platform):
@@ -338,6 +345,31 @@ async def test_a_failed_startup_ends_the_process_without_a_confirmation(platform
     await platform.start_server()
     process = await platform.start("--wait", plan="needs /nowhere")
     assert await ended(process, 25) == 1
+
+
+@pytest.mark.parametrize("plan", ["until", "awaits"])
+async def test_sigterm_during_the_startup_ends_the_process_without_a_join(platform, plan):
+    await platform.start_server()
+    built = platform.folder / "built"
+    process = await platform.start("--wait", plan=f"{plan} {built}")
+    await until(lambda: "on_startup" in platform.log)
+    process.terminate()
+    built.touch()
+    assert await ended(process) == 0
+    assert platform.asked == ["configuration"]
+    assert platform.log.count("on_shutdown") == 1
+
+
+async def test_sigterm_during_the_join_ends_the_process(platform):
+    platform.holds = "joined"
+    await platform.start_server()
+    process = await platform.start("--wait", KAJENN_WORKER_PROBE_PORT=str(platform.probes))
+    await until(lambda: "joined" in platform.asked)
+    assert await platform.states() == (200, 503)
+    process.terminate()
+    assert await ended(process) == 0
+    assert platform.asked == ["configuration", "joined"]
+    assert platform.log.count("on_shutdown") == 1
 
 
 @pytest.fixture
@@ -457,7 +489,7 @@ async def test_the_process_listens_only_when_it_is_asked(platform, asked):
 async def test_the_log_repeats_a_reason_only_when_it_changes(tmp_path, monkeypatch, caplog):
     for name, value in (("FIRST_PAUSE", 0.01), ("LONGEST_PAUSE", 0.02)):
         monkeypatch.setattr(entry_module, name, value)
-    credential = tmp_path / "credential"
+    credential = tmp_path / "secret-of-shop"
     credential.write_text("first")
     entry = ServerEntry({"KAJENN_KBUS_PARENT": f"ws://shop@127.0.0.1:{free_port()}/kbus",
                          "KAJENN_WORKER_CREDENTIAL_FILE": str(credential)})
@@ -476,4 +508,4 @@ async def test_the_log_repeats_a_reason_only_when_it_changes(tmp_path, monkeypat
         await until(lambda: len(caplog.records) >= 4)
         entering.cancel()
         await asyncio.wait({entering})
-    assert "first" not in caplog.text
+    assert "first" not in caplog.text and "secret-of-shop" not in caplog.text

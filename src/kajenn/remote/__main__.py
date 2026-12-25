@@ -22,7 +22,9 @@ The process finds its server in the environment (``ServerEntry``), then:
 3. it builds the application over a ``RemoteParent`` and runs its startup;
 4. it calls ``server.joined``: from then on the server sends requests.
 
-SIGTERM, SIGINT or the loss of the connection ends it. It reads no
+SIGTERM, SIGINT or the loss of the connection ends it. A signal that arrives
+during the startup of the application takes effect when the startup ends: the
+process then does not join. It reads no
 configuration file. Each ``--path`` is a folder that Python imports from: the
 server gives the ones of its own that the application can need.
 
@@ -53,6 +55,7 @@ import os
 import signal
 import sys
 import time
+from types import FrameType
 from typing import Any
 
 import kbus
@@ -76,6 +79,30 @@ STARTUP_TIMEOUT = "300"
 GOODBYE_TIMEOUT = 5.0
 
 
+class StopRequest:
+    """SIGTERM or SIGINT, received by this process.
+
+    ``requested`` is true as soon as Python handles the signal, also inside code
+    that blocks the event loop. A handler of the event loop would run only some
+    turns after that code: the process could join in the meantime.
+    """
+
+    def __init__(self) -> None:
+        self.requested = False
+        self._event = asyncio.Event()
+        self._loop = asyncio.get_running_loop()
+        for number in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(number, self._receive)
+
+    def _receive(self, number: int, frame: FrameType | None) -> None:  # noqa: ARG002
+        self.requested = True
+        self._loop.call_soon_threadsafe(self._event.set)
+
+    async def wait(self) -> None:
+        """Return when a signal arrived."""
+        await self._event.wait()
+
+
 async def serve(folders: list[str], wait: bool) -> int:
     """Run the application until the server, or a signal, ends the process.
 
@@ -84,9 +111,7 @@ async def serve(folders: list[str], wait: bool) -> int:
     # The storage nodes are synchronous here as in the server (StorageMixin).
     # Every task of this process inherits it, thus it comes before the first one.
     set_sync()
-    stop = asyncio.Event()
-    for number in (signal.SIGTERM, signal.SIGINT):
-        asyncio.get_running_loop().add_signal_handler(number, stop.set)
+    stop = StopRequest()
     startup_timeout = float(os.environ.pop(STARTUP_TIMEOUT_VARIABLE, STARTUP_TIMEOUT))
     probe_port = os.environ.pop(PROBE_PORT_VARIABLE, None)
     health = Health(startup_timeout)
@@ -109,6 +134,8 @@ async def serve(folders: list[str], wait: bool) -> int:
         return 0
     member, configuration = entering.result()
     try:
+        if stop.requested:
+            return 0
         health.building()
         sys.path[:0] = folders
         parent = RemoteParent(load_configuration(configuration), entry.code, member)
@@ -126,8 +153,11 @@ async def serve(folders: list[str], wait: bool) -> int:
                 await tell_failure(parent)
                 return 1
             try:
-                await parent.join(started)
+                if not await join(parent, started, stop):
+                    return 0
             except kbus.LinkLost:
+                if stop.requested:
+                    return 0
                 if not wait:
                     raise
                 logger.warning("application %r lost its server while it started: it enters again",
@@ -138,7 +168,8 @@ async def serve(folders: list[str], wait: bool) -> int:
                     return 0
                 member = entering_again.result()
                 parent.use_member(member)
-                await parent.join(started)
+                if not await join(parent, started, stop):
+                    return 0
             if started:
                 health.serving()
             await first_of(asyncio.create_task(member.connected.wait_closed()),
@@ -160,6 +191,21 @@ async def first_of(*tasks: asyncio.Task[Any]) -> None:
     for task in tasks:
         task.cancel()
     await asyncio.wait(tasks)
+
+
+async def join(parent: RemoteParent, started: bool, stop: StopRequest) -> bool:
+    """Tell the server that the startup ended; false when this process must end instead.
+
+    After a signal nothing is sent. A signal during the call ends the wait for
+    the answer: the server can have it already.
+    """
+    if stop.requested:
+        return False
+    joining = asyncio.create_task(parent.join(started))
+    await first_of(joining, asyncio.create_task(stop.wait()))
+    if not joining.cancelled():
+        joining.result()
+    return not stop.requested
 
 
 async def tell_failure(parent: RemoteParent) -> None:

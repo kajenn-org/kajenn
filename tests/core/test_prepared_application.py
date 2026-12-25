@@ -130,10 +130,14 @@ class Platform:
                         .replace("SOCKETS", self.sockets))
         return str(path)
 
-    async def start(self, credential: str | None = None) -> asyncio.subprocess.Process:
-        """A process that enters with the file of the credential, or with ``credential``."""
+    async def start(self, credential: str | None = None,
+                    file: Path | None = None) -> asyncio.subprocess.Process:
+        """A process that enters with ``credential``, or with the one in ``file``.
+
+        Without the two, it reads the file that the server reads.
+        """
         entry = {"KAJENN_KBUS_PARENT": f"unix://shop@{self.sockets}/kbus.sock",
-                 "KAJENN_WORKER_CREDENTIAL_FILE": str(self.credential)}
+                 "KAJENN_WORKER_CREDENTIAL_FILE": str(file or self.credential)}
         if credential is not None:
             entry = {"KAJENN_KBUS_PARENT": f"unix://shop:{credential}@{self.sockets}/kbus.sock"}
         with self.output.open("ab") as output:
@@ -246,6 +250,49 @@ async def test_a_process_that_loses_the_server_while_it_starts_enters_again(plat
         slow.unlink()
         await serves(server, process)
         assert await losses(server) == {}
+
+
+async def test_a_first_start_interrupted_by_sigterm_does_not_open_the_mount(platform):
+    async with running(platform.config(), wait=False) as server:
+        slow = platform.flag("slow")
+        process = await platform.start()
+        await platform.builds(process)
+        process.terminate()
+        slow.unlink()
+        assert await ended(process) == 0
+        assert server.application_state("shop") == ("disabled", "mounting")
+        assert await pid(server) is None
+        await serves(server, await platform.start())
+
+
+@pytest.mark.parametrize("first", ["worker", "server"])
+async def test_a_credential_changed_during_the_startup_does_not_build_again(platform, first):
+    own = platform.folder / "own"
+    own.write_text("first\n")
+    async with running(platform.config(), wait=False) as server:
+        dispatcher = server.kbus_dispatcher
+        slow = platform.flag("slow")
+        process = await platform.start(file=own)
+        await platform.builds(process)
+        before = dispatcher.connection_id("shop")
+        assert before is not None and await pid(server) is None
+        if first == "worker":
+            own.write_text("second\n")
+            await asyncio.sleep(0.5)  # the server reads its own copy in the meantime
+            assert dispatcher.connection_id("shop") == before
+        platform.credential.write_text("second\n")
+        await until(lambda: dispatcher.connection_id("shop") is None)
+        with pytest.raises(kbus.Rejected, match="secret"):
+            await kbus.Member("shop", secret="first", handler=None).connect(
+                f"unix://{platform.sockets}/kbus.sock")
+        assert await pid(server) is None
+        own.write_text("second\n")
+        slow.unlink()
+        await serves(server, process)
+        assert dispatcher.connection_id("shop") not in (None, before)
+        assert (platform.folder / "building").read_text().split().count(str(process.pid)) == 1
+        await server._member_lost("shop", None, before)
+        assert await pid(server) == process.pid
 
 
 async def test_the_process_enters_again_after_the_server_restarts(platform):
