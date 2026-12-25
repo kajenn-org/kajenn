@@ -381,6 +381,11 @@ class AsgiServerGrammar(TaskGrammar, DatabaseGrammar):
         ``spawner`` whose package is not installed with the server. The server
         does not import it: ``code`` and ``mount`` are then required, and only
         the elements of ``ApplicationGrammar`` can be written below.
+
+        ``spawner="prepared"`` says that a platform starts the process of the
+        application, for example in a container. ``worker_credential`` is then
+        required: the secret that admits that process, a text or better a
+        resolver such as ``FileResolver``. Only the server reads it.
         """
 
     @element(parent_tags="configuration", sub_tags="plugin", collection_key="code")

@@ -204,15 +204,14 @@ class AsgiServer(
             self._plugin_configuration_changed(pathlist[0], node)
             return
         app_class, app_kwargs = self.config.application_entry(node)
-        app = (RemoteApplication(app_class=app_class, **app_kwargs) if "spawner" in app_kwargs
-               else app_class(**app_kwargs))
+        app = self._build_application(app_class, app_kwargs)
         self.register_application(app)
         if self.lifespan.started:
             asyncio.get_running_loop().create_task(self._activate_added(app))
 
     async def _activate_added(self, app: Any) -> None:
         """Start the process of an external application, then activate the application."""
-        if getattr(app, "spawner", None) is not None:
+        if isinstance(app, RemoteApplication):
             try:
                 await self.start_external(app)
             except Exception:
@@ -337,7 +336,6 @@ class AsgiServer(
         HERE — the recipe named the classes and their kwargs, and a recipe error
         surfaces as a boot error instead of a broken server. There is one road:
         a server composed in code declares CLASSES too, through the shortcut.
-        An application declared with ``spawner`` becomes a ``RemoteApplication``.
         """
         kwargs: dict[str, Any] = config.site_kwargs()
         kwargs.update(config.server_kwargs())
@@ -352,13 +350,23 @@ class AsgiServer(
             kwargs["storage"], kwargs["storage_key"] = storage
         entries, default = config.applications()
         kwargs["applications"] = [
-            RemoteApplication(app_class=app_class, **app_kwargs) if "spawner" in app_kwargs
-            else app_class(**app_kwargs)
+            self._build_application(app_class, app_kwargs)
             for app_class, app_kwargs in entries
         ]
         if default is not None:
             kwargs["default"] = default
         return kwargs
+
+    def _build_application(self, app_class: Any, app_kwargs: dict[str, Any]) -> Any:
+        """The application of one entry, or its ``RemoteApplication`` when a process hosts it.
+
+        ``spawner`` says that a process hosts it, and so does
+        ``worker_credential``: alone it is an error, which ``start_external``
+        gives without the class being built here.
+        """
+        if {"spawner", "worker_credential"} & app_kwargs.keys():
+            return RemoteApplication(app_class=app_class, **app_kwargs)
+        return app_class(**app_kwargs)
 
     def _register_configured_databases(self, config: ConfigurationHandler) -> None:
         """Mount the configured databases over the live server.

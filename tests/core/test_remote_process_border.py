@@ -381,7 +381,7 @@ async def test_the_browser_receives_only_the_session_cookie_of_the_server(tmp_pa
 async def test_one_hook_runs_once_at_the_end_of_an_application(tmp_path, alfa, ending, expected):
     async with serving(tmp_path, alfa, codes=("alfa",)) as server:
         if ending == "removed":
-            assert await remove(server) == {"code": "alfa", "state": "removed"}
+            assert await remove(server) == {"code": "alfa", "state": "removed", "until": "server_restart"}
         elif ending == "gives_up":
             assert (await ask(server, "/alfa/quit")).body == b"going"
         if ending != "server_stop":
@@ -393,7 +393,7 @@ async def test_one_hook_runs_once_at_the_end_of_an_application(tmp_path, alfa, e
 async def test_two_removals_of_one_application_are_one_removal(tmp_path):
     async with serving(tmp_path, codes=("alfa",)) as server:
         both = await asyncio.gather(remove(server), remove(server))
-        assert both == [{"code": "alfa", "state": "removed"}] * 2
+        assert both == [{"code": "alfa", "state": "removed", "until": "server_restart"}] * 2
         assert log_lines(tmp_path) == ["on_remove alfa"]
 
 

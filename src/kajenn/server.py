@@ -335,6 +335,16 @@ class BaseServer(ApplicationParent):
         self._disabled.pop(code, None)
         self._enabled.add(code)
 
+    def mark_ready(self, code: str) -> None:
+        """Make the application ``code`` answer, now that its activation finished.
+
+        One that was switched off stays so until ``enable_application``: a
+        start does not undo that choice. The errors are those of
+        ``enable_application``.
+        """
+        if self._disabled.get(code) != SWITCHED_OFF:
+            self.enable_application(code)
+
     def disable_application(self, code: str, reason: str = SWITCHED_OFF) -> None:
         """Make the application ``code`` answer 503; its instance stays registered.
 
@@ -403,12 +413,12 @@ class BaseServer(ApplicationParent):
         await self.remove_application(app.code, failed=True)
 
     async def application_ready(self, app: BaseApplication) -> None:
-        """``app`` finished its activation: enable it.
+        """``app`` finished its activation: ``mark_ready``.
 
         A composition with a management application overrides this to send
         the signal to it instead.
         """
-        self.enable_application(app.code)
+        self.mark_ready(app.code)
 
     @property
     def public_closed(self) -> bool:

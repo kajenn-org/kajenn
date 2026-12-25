@@ -29,6 +29,9 @@ The payload holds:
 - ``applications.<code>`` alone, without ``applications.default``;
 - the ``cache_ttl`` of ``_auth``, apart from the tree.
 
+The ``worker_credential`` of the application stays in the server, also when it is
+a resolver: no path and no name of a variable leaves.
+
 A resolver travels as a resolver: it reads the environment of the process that
 receives it, and the payload does not hold its value. ``variable_names`` gives
 the variables that these resolvers read. A class or a function
@@ -68,6 +71,9 @@ SECTIONS = ("site", "storage", "databases", "plugins", "openapi")
 
 #: The attributes of ``server`` that only the server uses.
 SERVER_ONLY = ("host", "port")
+
+#: The attributes of an application that only the server uses.
+APPLICATION_SERVER_ONLY = ("worker_credential",)
 
 #: The types JSON holds as they are.
 PLAIN = (type(None), bool, int, float, str)
@@ -200,7 +206,7 @@ class _Encoder:
             sections.append(self.element("server", "server", attributes, [
                 self.describe(node, "server.tasks") for node in (tasks,) if node is not None]))
         sections.append(self.element("applications", "applications", {}, [
-            self.describe(application, f"applications.{code}")]))
+            self.describe(application, f"applications.{code}", APPLICATION_SERVER_ONLY)]))
         auth = config.node("applications._auth")
         ttl = None if auth is None else auth.attr.get("cache_ttl")
         return {
@@ -208,10 +214,11 @@ class _Encoder:
             "credential_cache_ttl": self.encode(ttl, "applications._auth.cache_ttl"),
         }
 
-    def describe(self, node: Any, path: str) -> dict[str, Any]:
-        """One element with its children, ready for JSON."""
+    def describe(self, node: Any, path: str, without: tuple[str, ...] = ()) -> dict[str, Any]:
+        """One element with its children, ready for JSON; ``without`` names attributes left out."""
         children = [self.describe(child, f"{path}.{child.label}") for child in node.value or ()]
-        return self.element(node.node_tag, path, node.attr, children)
+        attributes = {name: value for name, value in node.attr.items() if name not in without}
+        return self.element(node.node_tag, path, attributes, children)
 
     def element(self, tag: str, path: str, attributes: dict[str, Any],
                 children: list[dict[str, Any]]) -> dict[str, Any]:

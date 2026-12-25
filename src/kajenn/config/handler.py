@@ -239,11 +239,22 @@ class ConfigurationHandler(ConfigHandler):
         application added to a running server go through the same reading.
         A class written as text (``ClassName``) stays text: without ``spawner``,
         ``code`` and ``mount`` it is a ``ValueError``.
+
+        ``worker_credential`` is not read: the kwargs hold what the recipe
+        wrote, a resolver not called. The server reads it while it runs, and a
+        file that is not there yet does not stop the boot.
         """
+        credential = node.attr.get("worker_credential")
+        if credential is not None:
+            node = type(node)(node.parent_bag, node.label, node_tag=node.node_tag, attr={
+                name: value for name, value in node.attr.items() if name != "worker_credential"})
         kwargs = self.open_attrs(node)
+        if credential is not None:
+            kwargs["worker_credential"] = credential
         app_class = kwargs.pop("app_class")
         if isinstance(app_class, str):
-            missing = [word for word in ("spawner", "code", "mount") if kwargs.get(word) is None]
+            needed = ("code", "mount") if credential is not None else ("spawner", "code", "mount")
+            missing = [word for word in needed if kwargs.get(word) is None]
             if missing:
                 raise ValueError(f"application {app_class!r}: this server does not import the "
                                  f"class, declare {', '.join(missing)}")

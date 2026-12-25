@@ -465,7 +465,7 @@ async def test_removing_an_external_application_stops_its_process_for_good(tmp_p
         pid = server.kbus_pids["billing"]
         removed = await server.kbus_call("/_server/applications/remove", {"code": "billing"},
                                          auth=Avatar("ops", ["SERVER_ADMIN"]))
-        assert removed == {"code": "billing", "state": "removed"}
+        assert removed == {"code": "billing", "state": "removed", "until": "server_restart"}
         assert (await request(server, "/billing/total", query=b"order=2"))[0] == 404
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:

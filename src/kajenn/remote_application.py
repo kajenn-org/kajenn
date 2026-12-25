@@ -66,7 +66,8 @@ __all__ = ["PROXY_OPTIONS", "RemoteApplication", "avatar_auth", "avatar_from_aut
 #: The kwargs of an application declaration that belong to its proxy mount:
 #: the spawned process builds the real application without them.
 PROXY_OPTIONS = frozenset({
-    "spawner", "request_timeout", "max_calls", "mandatory", "environment_names"})
+    "spawner", "worker_credential", "request_timeout", "max_calls", "mandatory",
+    "environment_names"})
 
 
 def avatar_auth(avatar: Avatar) -> dict[str, Any]:
@@ -165,8 +166,8 @@ class RemoteApplication(BaseApplication):
     #: without a second conversion.
     forwards_payloads = True
 
-    def __init__(self, *, app_class: type[BaseApplication] | str, spawner: str,
-                 request_timeout: float = 30.0, max_calls: int = 16,
+    def __init__(self, *, app_class: type[BaseApplication] | str, spawner: str | None = None,
+                 worker_credential: Any = None, request_timeout: float = 30.0, max_calls: int = 16,
                  mandatory: bool = False, environment_names: Sequence[str] = (),
                  **app_kwargs: Any) -> None:
         """Build the mount of an external application.
@@ -175,7 +176,11 @@ class RemoteApplication(BaseApplication):
             app_class: the real application class, built in the spawned process,
                 or its name as text when the server does not import it:
                 ``code`` and ``mount`` are then in ``app_kwargs``.
-            spawner: the backend that starts the process (``"subprocess"``).
+            spawner: the backend that starts the process (``"subprocess"``), or
+                ``"prepared"`` when a platform starts it.
+            worker_credential: what the recipe wrote as the secret that admits
+                a prepared process. The mount keeps only that there is one:
+                the server reads it from its configuration.
             request_timeout: seconds one forwarded call may take.
             max_calls: how many calls may be in flight at once.
             mandatory: whether the server can do none of its work without
@@ -196,6 +201,7 @@ class RemoteApplication(BaseApplication):
         super().__init__(code=code, mount=mount, mandatory=mandatory)
         self.app_class = app_class
         self.spawner = spawner
+        self.has_worker_credential = worker_credential is not None
         self.request_timeout = request_timeout
         self.max_calls = max_calls
         self.environment_names = environment_names

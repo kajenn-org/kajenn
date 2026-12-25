@@ -39,6 +39,18 @@ its messages to another process, and a management route refuses it whatever
 tag it declares. The one thing it may ask about its own life is
 ``server.application_failed``, its removal.
 
+An application with ``spawner="prepared"`` has its process started by a
+platform. The server starts nothing and mints no token: the
+``worker_credential`` of the recipe admits the process, at any time and after
+every restart of either side. The server reads that credential again every
+``WorkerCredential.CHECK_INTERVAL`` seconds. A process that entered with a
+previous one is disconnected, and so is one that does not confirm that it
+forgot the credentials of a user, and the one of a removed application.
+
+Every connection has an identifier, which the dispatcher writes in
+``meta["connection_id"]``. The server acts on a process through it: what an old
+connection says or its end never touches the process that took its place.
+
 Composed BEFORE the server class (``class MyServer(KBusMixin, BaseServer)``)
 the mixin peels its own kwargs, forwards the rest, and hooks the lifespan
 without the base knowing it.
@@ -77,9 +89,11 @@ from .config.handler import ConfigError
 from .config.transport import dump_configuration, variable_names
 from .exceptions import failure_text
 from .kbus_service import PROTOCOL, SERVER_MEMBER, KBusServiceMixin
+from .remote_application import RemoteApplication
 from .server import MOUNTING, REMOVING
 from .spa_transport import deliver_page_message
-from .spawner import OPTIONS_VARIABLE, SPAWNERS, Spawner
+from .spawner import OPTIONS_VARIABLE, PREPARED, SPAWNERS, Spawner
+from .worker_credential import WorkerCredential
 from .wsx_payload import SerializedWsxPayload
 
 if TYPE_CHECKING:
@@ -126,6 +140,9 @@ class KBusMixin(KBusServiceMixin):
         self._kbus_stopping = False
         self._kbus_spawners: dict[str, Spawner] = {}
         self._kbus_pids: dict[str, int] = {}
+        #: The connection of every process that joined, by application code.
+        self._joined_connections: dict[str, str] = {}
+        self._credential_followers: dict[str, asyncio.Task[None]] = {}
         self._external_streams: dict[str, set[asyncio.Timeout]] = {}
 
     @property
@@ -168,9 +185,9 @@ class KBusMixin(KBusServiceMixin):
 
     @property
     def external_applications(self) -> dict[str, Any]:
-        """The mounts whose application runs in a spawned process, by code."""
+        """The mounts whose application runs in a process of its own, by code."""
         return {code: app for code, app in self.applications.items()
-                if getattr(app, "spawner", None) is not None}
+                if isinstance(app, RemoteApplication)}
 
     @contextlib.asynccontextmanager
     async def open_external(self, code: str, message: kbus.Message) -> AsyncIterator[kbus.Stream]:
@@ -178,26 +195,27 @@ class KBusMixin(KBusServiceMixin):
 
         Use it as ``async with``. Raises ``kbus.NoSuchMember`` while that
         process has not joined, and the kbus errors of ``Member.open`` otherwise.
-        The removal of the application interrupts the block with
-        ``kbus.LinkLost``, also while the process has not accepted the stream.
+        The removal of the application, and the server that disconnects its
+        process, interrupt the block with ``kbus.LinkLost``, also while the
+        process has not accepted the stream.
         """
         if code not in self.kbus_pids or self.kbus_member is None:
             raise kbus.NoSuchMember(f"application {code!r} has not joined")
         streams = self._external_streams.setdefault(code, set())
-        # No deadline: _cut_off gives it one, which interrupts this block.
-        removal = asyncio.timeout(None)
+        # No deadline: _interrupt_streams gives it one, which interrupts this block.
+        interruption = asyncio.timeout(None)
         try:
-            async with removal:
-                streams.add(removal)
+            async with interruption:
+                streams.add(interruption)
                 try:
                     async with self.kbus_member.open(code, message) as stream:
                         yield stream
                 finally:
-                    streams.discard(removal)
+                    streams.discard(interruption)
         except TimeoutError:
-            if not removal.expired():
+            if not interruption.expired():
                 raise
-            raise kbus.LinkLost(f"application {code!r} was removed") from None
+            raise kbus.LinkLost(f"the process of application {code!r} was cut off") from None
 
     async def _check_sender(self, meta: dict[str, Any]) -> None:
         """Refuse what the process of an application may not send: the dispatcher's hook.
@@ -205,13 +223,13 @@ class KBusMixin(KBusServiceMixin):
         The dispatcher writes ``meta["from"]``. A process speaks only to the
         server, only on ``PROCESS_ROUTES``, and opens no stream: a stream
         carries a request with the identity its sender wrote. A process whose
-        application was removed has no secret any more, and speaks no more.
+        application was removed, or has no credential, speaks no more.
         """
         sender = meta["from"]
         if sender == SERVER_MEMBER:
             return
         if sender not in self.kbus_dispatcher.secrets:
-            raise kbus.Refused(f"application {sender!r} was removed")
+            raise kbus.Refused(f"application {sender!r} is not admitted")
         if meta["kind"] == "open" or meta["route"] not in PROCESS_ROUTES:
             raise kbus.Refused("the process of an application speaks only to the server")
 
@@ -221,12 +239,14 @@ class KBusMixin(KBusServiceMixin):
         Every joined process is called at once and confirms it forgot;
         returns when all of them answered. A process the bus cannot reach, or
         that does not confirm within ``FORGET_CREDENTIALS_TIMEOUT``, is
-        relaunched: the new process starts with an empty cache. The relaunch
-        is counted in ``event_metrics``: a process that does not confirm in
-        time as a ``forget_credentials`` timeout and an ``unresponsive``
-        restart; a process reached whose ``forget_credentials`` raised
-        (``kbus.RemoteError``) as an ``unresponsive`` restart; a process the
-        bus cannot reach as a ``lost`` restart.
+        relaunched: the new process starts with an empty cache. One that a
+        platform starts is disconnected, and counted as a loss instead of a
+        restart. The relaunch is counted in ``event_metrics``: a process that
+        does not confirm in time as a ``forget_credentials`` timeout and an
+        ``unresponsive`` restart; a process reached whose
+        ``forget_credentials`` raised (``kbus.RemoteError``) as an
+        ``unresponsive`` restart; a process the bus cannot reach as a ``lost``
+        restart.
         """
         if credential is None:
             self.forget_all_credentials()
@@ -234,30 +254,35 @@ class KBusMixin(KBusServiceMixin):
             self.forget_credential(credential)
         meta = {"credential": credential} if credential is not None else {}
 
-        async def forget_in(code: str) -> None:
-            secret = self.kbus_dispatcher.secrets.get(code)
+        async def forget_in(code: str, connection_id: str) -> None:
             try:
                 async with asyncio.timeout(FORGET_CREDENTIALS_TIMEOUT):
                     await self.kbus_member.call(f"{code}.forget_credentials", kbus.Message(meta))
             except kbus.RemoteError:
-                self._relaunch_unconfirmed(code, secret, "unresponsive")
+                self._replace_unconfirmed(code, connection_id, "unresponsive")
             except kbus.Error:
-                self._relaunch_unconfirmed(code, secret, "lost")
+                self._replace_unconfirmed(code, connection_id, "lost")
             except TimeoutError:
                 self.event_metrics.record_kbus_timeout(code, "forget_credentials")
-                self._relaunch_unconfirmed(code, secret, "unresponsive")
+                self._replace_unconfirmed(code, connection_id, "unresponsive")
 
-        await asyncio.gather(*(forget_in(code) for code in list(self.kbus_pids)))
+        await asyncio.gather(*(
+            forget_in(code, connection_id)
+            for code, connection_id in list(self._joined_connections.items())))
 
-    def _relaunch_unconfirmed(self, code: str, secret: str | None, cause: str) -> None:
-        """Relaunch ``code`` for ``cause`` when ``secret`` is still that of its joined process.
+    def _replace_unconfirmed(self, code: str, connection_id: str, cause: str) -> None:
+        """Get another process for ``code`` when the joined one is still ``connection_id``.
 
-        Every start has a secret of its own: another one says that the process
-        was already replaced. A pid does not say it: each container has its own.
+        Another identifier says that the process was already replaced. A pid
+        does not say it: each container has its own.
         """
-        if code in self.kbus_pids and self.kbus_dispatcher.secrets.get(code) == secret:
-            del self.kbus_pids[code]
+        if self._joined_connections.get(code) != connection_id:
+            return
+        if self._starts_process(code):
+            self._forget_process(code)
             self._relaunch(code, cause)
+        else:
+            self._expel(code, connection_id, cause)
 
     async def _serve_with_children(
         self, scope: Scope, receive: Receive, send: Send
@@ -325,11 +350,14 @@ class KBusMixin(KBusServiceMixin):
         role and the dispatcher is dropped once closed.
         """
         self._kbus_stopping = True
-        for code, app in self.external_applications.items():
-            started = self.kbus_spawners.get(app.spawner)
+        for code in self.external_applications:
+            started = self._started_spawner(code)
             if started is not None:
                 await started.stop(f"application:{code}")
+        for code in list(self._credential_followers):
+            self._stop_credential(code)
         self.kbus_pids.clear()
+        self._joined_connections.clear()
         dispatcher, self._kbus_dispatcher, self._kbus_member = self.kbus_dispatcher, None, None
         if dispatcher is not None:
             await dispatcher.close()
@@ -338,11 +366,14 @@ class KBusMixin(KBusServiceMixin):
             self._kbus_socket_dir = None
 
     async def unregister_application(self, app: Any) -> None:
-        """Cut off and stop the process of an external application, then unregister it."""
-        spawner = getattr(app, "spawner", None)
-        if spawner is not None:
+        """Cut off the process of an external application, stop it, then unregister it.
+
+        A process that a platform starts is disconnected instead, also while
+        it builds its application.
+        """
+        if isinstance(app, RemoteApplication):
             self._cut_off(app.code)
-            started = self.kbus_spawners.get(spawner)
+            started = self._started_spawner(app.code)
             if started is not None:
                 await started.stop(f"application:{app.code}")
         await super().unregister_application(app)
@@ -354,12 +385,47 @@ class KBusMixin(KBusServiceMixin):
         secret is gone: ``_check_sender`` refuses its messages and the
         dispatcher refuses its return.
         """
-        self.kbus_pids.pop(code, None)
+        self._forget_process(code)
         if self.kbus_dispatcher is not None:
             self.kbus_dispatcher.secrets.pop(code, None)
+            connection_id = self.kbus_dispatcher.connection_id(code)
+            if connection_id is not None and not self._starts_process(code):
+                self.kbus_dispatcher.disconnect(code, connection_id)
+        self._interrupt_streams(code)
+
+    def _interrupt_streams(self, code: str) -> None:
+        """End every stream open towards the process of ``code`` with ``kbus.LinkLost``."""
         now = asyncio.get_running_loop().time()
-        for removal in self._external_streams.pop(code, set()):
-            removal.reschedule(now)
+        for interruption in self._external_streams.pop(code, set()):
+            interruption.reschedule(now)
+
+    def _forget_process(self, code: str) -> bool:
+        """The process of ``code`` serves no more; whether one had joined."""
+        self._joined_connections.pop(code, None)
+        return self.kbus_pids.pop(code, None) is not None
+
+    def _starts_process(self, code: str) -> bool:
+        """Whether this server starts the process of ``code``, and not a platform."""
+        spawner = self._started_spawner(code)
+        return spawner is None or spawner.starts_processes
+
+    def _started_spawner(self, code: str) -> Spawner | None:
+        """The spawner of ``code``; ``None`` when nothing asked for it yet."""
+        return self.kbus_spawners.get(self.external_applications[code].spawner)
+
+    def _expel(self, code: str, connection_id: str | None, cause: str) -> None:
+        """Disconnect the process of ``code`` that a platform started.
+
+        ``connection_id`` is the connection to close, ``None`` when no process
+        holds the name. The mount answers 503 until another process joins. A
+        process that had joined is counted in ``event_metrics`` for ``cause``.
+        """
+        if connection_id is not None:
+            self.kbus_dispatcher.disconnect(code, connection_id)
+        logger.warning("application %r: no process serves it now (%s)", code, cause)
+        if self._forget_process(code):
+            self.event_metrics.record_loss(code, cause)
+        self._interrupt_streams(code)
 
     async def remove_in_process(self, code: str) -> None:
         """Run the removal of the application ``code`` in its process, bounded in time.
@@ -367,8 +433,11 @@ class KBusMixin(KBusServiceMixin):
         The process runs ``on_remove`` on the real application and does not
         run ``on_shutdown`` when it ends. Past ``shutdown_timeout_seconds``, or
         when the process is not reachable, the removal goes on without it: the
-        log says that ``on_remove`` did not complete.
+        log says that ``on_remove`` did not complete. From now on the server
+        does not read the ``worker_credential`` of the application: its node
+        already left the configuration.
         """
+        self._stop_credential(code)
         if self.kbus_member is None:
             return
         try:
@@ -384,19 +453,69 @@ class KBusMixin(KBusServiceMixin):
     async def start_external(self, app: Any) -> None:
         """Start the process of an external application, at boot or added later.
 
+        Nothing starts for an application whose process a platform starts: the
+        server follows its ``worker_credential``, and admits the process
+        whenever it comes.
+
         ``RuntimeError`` when the server started no dispatcher: only a server
         that declared an external application at boot listens for joins.
-        ``ConfigError`` when its configuration cannot travel to the process.
+        ``ConfigError`` when its configuration cannot travel to the process,
+        when ``spawner="prepared"`` has no ``worker_credential``, and when
+        another ``spawner`` has one.
         """
         if self.kbus_dispatcher is None:
             raise RuntimeError("this server started no KajennBus dispatcher: an external "
                                "application must be declared at boot")
+        prepared = app.spawner == PREPARED
+        if prepared and not app.has_worker_credential:
+            raise ConfigError(f"application {app.code!r}: spawner={PREPARED!r} needs a "
+                              "worker_credential")
+        if app.has_worker_credential and not prepared:
+            raise ConfigError(f"application {app.code!r}: worker_credential goes only with "
+                              f"spawner={PREPARED!r}, not with spawner={app.spawner!r}")
         spawner = self.kbus_spawners.get(app.spawner)
         if spawner is None:
             spawner = self.kbus_spawners[app.spawner] = SPAWNERS[app.spawner](
                 folders=self._import_folders(), shutdown_timeout=self.shutdown_timeout_seconds,
                 on_exit=self._relaunch_role)
-        await spawner.ensure(f"application:{app.code}", **self._launch_options(app))
+        if spawner.starts_processes:
+            await spawner.ensure(f"application:{app.code}", **self._launch_options(app))
+        else:
+            variable_names(self.config, app.code)  # a ConfigError when it cannot travel
+            self._start_credential(app.code)
+
+    def _start_credential(self, code: str) -> None:
+        """Admit the process of ``code`` with its ``worker_credential``, and follow its changes."""
+        credential = WorkerCredential(code, lambda: self.config(
+            f"applications.{code}.worker_credential", default=None))
+        self._apply_credential(credential)
+        self._credential_followers[code] = asyncio.create_task(self._follow_credential(credential))
+
+    def _stop_credential(self, code: str) -> None:
+        """Read the ``worker_credential`` of ``code`` no more."""
+        follower = self._credential_followers.pop(code, None)
+        if follower is not None:
+            follower.cancel()
+
+    async def _follow_credential(self, credential: WorkerCredential) -> None:
+        """Read ``credential`` again every ``CHECK_INTERVAL`` seconds, until cancelled."""
+        while True:
+            await asyncio.sleep(credential.CHECK_INTERVAL)
+            self._apply_credential(credential)
+
+    def _apply_credential(self, credential: WorkerCredential) -> None:
+        """Read ``credential`` again, admit with it, and expel who entered with a previous one.
+
+        Whether the application is enabled does not change here.
+        """
+        code, dispatcher = credential.code, self.kbus_dispatcher
+        cause = credential.refresh()
+        if credential.current is None:
+            dispatcher.secrets.pop(code, None)
+        else:
+            dispatcher.secrets[code] = credential.current
+        if cause is not None:
+            self._expel(code, dispatcher.connection_id(code), cause)
 
     def _import_folders(self) -> list[str]:
         """The folder of ``config.py`` and the working directory, where this server imports from them."""
@@ -430,10 +549,21 @@ class KBusMixin(KBusServiceMixin):
         scheme, _, location = address.partition("://")
         return f"{scheme}://{code}:{token}@{location}"
 
-    async def _member_lost(self, name: str, reason: Exception | None) -> None:
-        """Hand a joined external member that disconnected back to its spawner."""
-        if self.kbus_pids.pop(name, None) is not None and not self.kbus_stopping:
+    async def _member_lost(
+        self, name: str, reason: Exception | None, connection_id: str  # noqa: ARG002
+    ) -> None:
+        """Hand a joined external member that disconnected back to its spawner.
+
+        Nothing happens when another connection joined in the meantime. The
+        loss of a process that a platform starts is only counted.
+        """
+        if self._joined_connections.get(name) != connection_id or self.kbus_stopping:
+            return
+        if self._starts_process(name):
+            self._forget_process(name)
             self._relaunch(name, "lost")
+        else:
+            self._expel(name, None, "lost")
 
     def _relaunch_role(self, role: str) -> None:
         """Hand a role whose process ended unrequested back to its spawner.
@@ -442,7 +572,7 @@ class KBusMixin(KBusServiceMixin):
         start failure in ``event_metrics``.
         """
         code = role.partition(":")[2]
-        if self.kbus_pids.pop(code, None) is None:
+        if not self._forget_process(code):
             self.event_metrics.record_start_failure(code)
         self._relaunch(code, "exited")
 
@@ -481,7 +611,10 @@ class KBusMixin(KBusServiceMixin):
         application stays disabled, as one of this process does. One that a
         previous process had enabled is disabled again, until a process of it
         starts.
+
+        ``kbus.Refused`` when the connection that sent it left in the meantime.
         """
+        self._check_connection(code, meta)
         presented = {name: meta.get(name) for name in ("well_known", "default_well_known")}
         for name, routes in presented.items():
             if not (isinstance(routes, dict)
@@ -509,6 +642,7 @@ class KBusMixin(KBusServiceMixin):
             raise kbus.Refused(f"application {code!r} refused: {exc}") from exc
         self.kbus_spawners[app.spawner].joined(f"application:{code}")
         self.kbus_pids[code] = meta["pid"]
+        self._joined_connections[code] = meta["connection_id"]
         app.mark_joined(meta)
         if not meta["started"]:
             logger.error("application %r: on_startup raised in its process: the application "
@@ -519,6 +653,15 @@ class KBusMixin(KBusServiceMixin):
         authentication = self.applications.get(AUTHENTICATION_CODE)
         if authentication is not None:
             authentication.create_declared_records(app)
+
+    def _check_connection(self, code: str, meta: dict[str, Any]) -> None:
+        """``kbus.Refused`` when the connection that sent ``meta`` does not hold ``code`` now.
+
+        A message can wait here while its process leaves and another one
+        enters: it must not speak for the new one.
+        """
+        if self.kbus_dispatcher.connection_id(code) != meta["connection_id"]:
+            raise kbus.Refused(f"this connection does not hold the application {code!r} any more")
 
     async def serve_kbus_call(self, message: kbus.Message, reply: Any) -> None:
         """The handler of the ``server`` member: a call to a route of an
@@ -540,6 +683,7 @@ class KBusMixin(KBusServiceMixin):
             self._external_joined(code, message.meta)
             answer = kbus.Message()
         elif route == "application_failed":
+            self._check_connection(code, message.meta)
             self.begin_removal(code, failed=True)
             answer = kbus.Message()
         elif route == "spa_push":
