@@ -294,7 +294,7 @@ await self.server.kbus_call("/beta/total", {"order": 7})
       <choice option="d-image-now" by="GP" date="2026-12-25">If not, the solution risks an immediate change.</choice>
     </decision>
 
-    <decision id="d-container-owner" status="proposed">
+    <decision id="d-container-owner" status="decided">
       <question>Who keeps the container of an application in execution: first start, restart and replacement? Constraint of the owner, 2026-12-25: kajenn does not depend on Flux or on another platform. One server can use the two options together.</question>
       <option id="d-container-owner-outside" title="Something else: a platform, Docker Compose, systemd or a person">
         <list>
@@ -311,6 +311,8 @@ await self.server.kbus_call("/beta/total", {"order": 7})
           <item>The code for that platform is necessary first. It is in a separate package that the recipe names, not in kajenn. The server needs the permission to create containers, limited to its own applications.</item>
         </list>
       </option>
+      <option id="d-container-owner-both" title="The two, also on the same server"/>
+      <choice option="d-container-owner-both" by="GP" date="2026-12-25">The first use has containers prepared by Flux. This work comes after the light process.</choice>
     </decision>
 
     <decision id="d-kbus-times" status="decided">
