@@ -51,10 +51,11 @@ wrong secret is refused by the dispatcher (`kbus.Rejected`).
 ## Joined
 
 The dedicated process of an application mounted with `spawner="subprocess"`
-loads the same configuration and builds only its own application. It connects after that application's `on_startup` returned, then
-calls `server.joined` with
-`meta = {"well_known": {...}, "default_well_known": {...}, "pid": <pid>}`:
-the two dicts are the application's `active_well_known()` and
+loads the same configuration and builds only its own application. It connects,
+runs that application's `on_startup`, then calls `server.joined` with
+`meta = {"well_known": {...}, "default_well_known": {...}, "declared_tags": [...],
+"system_users": [...], "pid": <pid>, "started": <bool>}`:
+the first two dicts are the application's `active_well_known()` and
 `active_default_well_known()`, public path → route. The server indexes those
 paths for that application, replacing those of a previous process, tells the
 spawner the role joined and records the pid. A dict that is not made of
@@ -63,9 +64,50 @@ another application gives, is refused with `kbus.Refused`: the process ends
 and is relaunched. A declared path never conflicts with another application's
 default: the declared one answers. See [well-known URLs](../guides/hidden-paths.md).
 
+`started` is false when `on_startup` raised. The application then stays
+disabled and answers 503, as an application of the server's own process does.
+
 Until its process has joined, a mount answers 503 and `kbus_call` towards it
 raises `KBusCallError` with status 503; its well-known paths answer 404
 "unimplemented well-known URL".
+
+## What a process may send
+
+The process of an application talks only to the server. A hook of the
+dispatcher reads the name of the sender, which the dispatcher writes, and
+refuses with `kbus.Refused`:
+
+- a message to another process: call its route with `kbus_call`, which goes
+  through the server;
+- a stream to the server;
+- a route of the `server` member other than a mounted route, `joined`,
+  `spa_push` and `application_failed`.
+
+A mounted route receives the identity that the process declares, without the
+tags `SERVER_ADMIN` and `AUTH_ADMIN`. Thus no process can use a management
+route.
+
+## Removal
+
+`/_server/applications/remove` and `server.application_failed(app)` remove an
+application. In the process, `application_failed` calls
+`server.application_failed`. The server takes the code from the name of the
+sender and answers when the removal started. The removal continues when that
+answer is lost, and the process is not started again.
+
+1. The mount answers 503.
+2. The server calls `<code>.remove`. The process runs `on_remove` on the real
+   application and answers. The server waits for `shutdown_timeout_seconds`
+   at most; past it the log says that `on_remove` did not complete.
+3. The server interrupts the streams of that process, open or not yet
+   accepted. It deletes the token and refuses each message that still arrives.
+4. The server stops the process. The process does not run `on_shutdown`.
+5. The mount answers 404. When the application failed and is `mandatory`, the
+   server closes its public part.
+
+A second request for the same application waits for the same removal. The
+removal lasts until the server starts again and reads the configuration, or
+until `/_server/applications/add` adds the application.
 
 ## Forget credentials
 

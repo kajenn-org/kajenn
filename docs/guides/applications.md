@@ -85,8 +85,9 @@ string, headers, channel, identity, the `kajenn.kbus` flag of a bus call, the
 `genro.page_id` and `genro.reply_path` of a WSX message — and the caller gets
 the same status, headers and body. An exception the application raises before
 answering is raised again in the server, whose middleware answers it. The mount
-forwards every request header, the `Authorization` header included, and never
-verifies a credential; the channel the request carries travels with it. The
+forwards every request header, the `Authorization` header included, except the
+session cookie of the server. It drops a `Set-Cookie` with the name of that
+cookie from the answer. It never verifies a credential; the channel the request carries travels with it. The
 process verifies the credential through `/_auth/authenticate` in the server's
 process, reached over the bus. A session lives in the server: the proxy
 forwards its identity, and only when the request carries no `Authorization`

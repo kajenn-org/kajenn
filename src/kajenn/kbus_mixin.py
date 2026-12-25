@@ -26,6 +26,11 @@ discovery names it answers, the tags and system users its application
 declares, and its pid. A mount answers 503 until then. The ``joined`` call
 crosses a process boundary: the server checks the shape of what it carries.
 
+The process of an application talks only to the server: the dispatcher refuses
+its messages to another process, and a management route refuses it whatever
+tag it declares. The one thing it may ask about its own life is
+``server.application_failed``, its removal.
+
 Composed BEFORE the server class (``class MyServer(KBusMixin, BaseServer)``)
 the mixin peels its own kwargs, forwards the rest, and hooks the lifespan
 without the base knowing it.
@@ -40,13 +45,16 @@ bytes, so nothing the handler does to its arguments reaches the caller.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
+import logging
 import os
 import secrets
 import shutil
 import signal
 import ssl
 import tempfile
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any, cast
 
 import kbus
@@ -61,6 +69,7 @@ from .middleware.errors import ErrorMiddleware
 from .remote_application import (
     avatar_auth, avatar_from_auth, failure_message, websocket_event, websocket_message,
 )
+from .server import MOUNTING, REMOVING
 from .session.avatar import Avatar
 from .spa_transport import deliver_page_message
 from .spawner import PARENT_VARIABLE, SPAWNERS, Spawner
@@ -71,12 +80,23 @@ if TYPE_CHECKING:
 
 __all__ = ["KBusMixin"]
 
+logger = logging.getLogger(__name__)
+
 #: The lifespan messages after which the server may end the loop.
 LIFESPAN_ENDINGS = frozenset({
     "lifespan.startup.failed", "lifespan.shutdown.complete", "lifespan.shutdown.failed"})
 
 #: The name of the server's own member on its dispatcher.
 SERVER_MEMBER = "server"
+
+#: The routes of the ``server`` member an application's process may ask for:
+#: ``server`` alone is a route of a mounted application (``kbus_call``).
+PROCESS_ROUTES = frozenset({
+    SERVER_MEMBER, f"{SERVER_MEMBER}.joined", f"{SERVER_MEMBER}.spa_push",
+    f"{SERVER_MEMBER}.application_failed"})
+
+#: The tags of the management routes: a process that declares one does not get it.
+MANAGEMENT_TAGS = frozenset({"SERVER_ADMIN", "AUTH_ADMIN"})
 
 #: Seconds a joined process has to confirm it forgot a credential.
 FORGET_CREDENTIALS_TIMEOUT = 5.0
@@ -105,6 +125,7 @@ class KBusMixin:
         self._kbus_stopping = False
         self._kbus_spawners: dict[str, Spawner] = {}
         self._kbus_pids: dict[str, int] = {}
+        self._external_streams: dict[str, set[asyncio.Timeout]] = {}
 
     @property
     def kbus_member(self) -> kbus.Member | None:
@@ -155,15 +176,48 @@ class KBusMixin:
         return {code: app for code, app in self.applications.items()
                 if getattr(app, "spawner", None) is not None}
 
-    def open_external(self, code: str, message: kbus.Message):
+    @contextlib.asynccontextmanager
+    async def open_external(self, code: str, message: kbus.Message) -> AsyncIterator[kbus.Stream]:
         """Open a stream to the process of the external application ``code``.
 
         Use it as ``async with``. Raises ``kbus.NoSuchMember`` while that
         process has not joined, and the kbus errors of ``Member.open`` otherwise.
+        The removal of the application interrupts the block with
+        ``kbus.LinkLost``, also while the process has not accepted the stream.
         """
         if code not in self.kbus_pids or self.kbus_member is None:
             raise kbus.NoSuchMember(f"application {code!r} has not joined")
-        return self.kbus_member.open(code, message)
+        streams = self._external_streams.setdefault(code, set())
+        # No deadline: _cut_off gives it one, which interrupts this block.
+        removal = asyncio.timeout(None)
+        try:
+            async with removal:
+                streams.add(removal)
+                try:
+                    async with self.kbus_member.open(code, message) as stream:
+                        yield stream
+                finally:
+                    streams.discard(removal)
+        except TimeoutError:
+            if not removal.expired():
+                raise
+            raise kbus.LinkLost(f"application {code!r} was removed") from None
+
+    async def _check_sender(self, meta: dict[str, Any]) -> None:
+        """Refuse what the process of an application may not send: the dispatcher's hook.
+
+        The dispatcher writes ``meta["from"]``. A process speaks only to the
+        server, only on ``PROCESS_ROUTES``, and opens no stream: a stream
+        carries a request with the identity its sender wrote. A process whose
+        application was removed has no secret any more, and speaks no more.
+        """
+        sender = meta["from"]
+        if sender == SERVER_MEMBER:
+            return
+        if sender not in self.kbus_dispatcher.secrets:
+            raise kbus.Refused(f"application {sender!r} was removed")
+        if meta["kind"] == "open" or meta["route"] not in PROCESS_ROUTES:
+            raise kbus.Refused("the process of an application speaks only to the server")
 
     async def forget_credentials_everywhere(self, credential: str | None = None) -> None:
         """Forget ``credential`` (every credential when ``None``) here and in every joined process.
@@ -224,6 +278,7 @@ class KBusMixin:
         self._kbus_stopping = False
         dispatcher = self._kbus_dispatcher = kbus.Dispatcher(
             {}, limits=self.kbus_options.get("limits"))
+        dispatcher.on_message(self._check_sender)
         dispatcher.on_disconnect(self._member_lost)
 
         async def stopping_send(message: Message) -> None:
@@ -287,14 +342,48 @@ class KBusMixin:
             self._kbus_socket_dir = None
 
     async def unregister_application(self, app: Any) -> None:
-        """Stop the process of an external application, without relaunch, then unregister it."""
+        """Cut off and stop the process of an external application, then unregister it."""
         spawner = getattr(app, "spawner", None)
         if spawner is not None:
-            self.kbus_pids.pop(app.code, None)
+            self._cut_off(app.code)
             started = self.kbus_spawners.get(spawner)
             if started is not None:
                 await started.stop(f"application:{app.code}")
         await super().unregister_application(app)
+
+    def _cut_off(self, code: str) -> None:
+        """Serve nothing more to the process of ``code``, and take nothing more from it.
+
+        No new stream opens towards it, every open one is interrupted, and its
+        secret is gone: ``_check_sender`` refuses its messages and the
+        dispatcher refuses its return.
+        """
+        self.kbus_pids.pop(code, None)
+        if self.kbus_dispatcher is not None:
+            self.kbus_dispatcher.secrets.pop(code, None)
+        now = asyncio.get_running_loop().time()
+        for removal in self._external_streams.pop(code, set()):
+            removal.reschedule(now)
+
+    async def remove_in_process(self, code: str) -> None:
+        """Run the removal of the application ``code`` in its process, bounded in time.
+
+        The process runs ``on_remove`` on the real application and does not
+        run ``on_shutdown`` when it ends. Past ``shutdown_timeout_seconds``, or
+        when the process is not reachable, the removal goes on without it: the
+        log says that ``on_remove`` did not complete.
+        """
+        if self.kbus_member is None:
+            return
+        try:
+            async with asyncio.timeout(self.shutdown_timeout_seconds):
+                await self.kbus_member.call(f"{code}.remove", kbus.Message())
+        except TimeoutError:
+            self.event_metrics.record_kbus_timeout(code, "remove")
+            logger.error("application %r: on_remove did not complete in %s seconds", code,
+                         self.shutdown_timeout_seconds)
+        except kbus.Error as failure:
+            logger.error("application %r: on_remove did not complete: %s", code, failure)
 
     async def start_external(self, app: Any) -> None:
         """Start the process of an external application added to a running server.
@@ -338,7 +427,12 @@ class KBusMixin:
         self._relaunch(code, "exited")
 
     def _relaunch(self, code: str, cause: str, pid: int | None = None) -> None:
-        """Ask the spawner of ``code`` to ensure it again with a new URL, counting ``cause``."""
+        """Ask the spawner of ``code`` to ensure it again with a new URL, counting ``cause``.
+
+        An application being removed, or already gone, is not started again.
+        """
+        if code not in self.applications or self.application_state(code)[1] == REMOVING:
+            return
         self.event_metrics.record_restart(code, cause)
         app = self.external_applications[code]
         self.kbus_spawners[app.spawner].relaunch(
@@ -358,6 +452,11 @@ class KBusMixin:
         declarations of its application — are kept on the mount; a value that
         is not a list of dicts is refused with ``kbus.Refused``. When the
         authentication application is mounted, it creates their missing records.
+
+        ``meta["started"]`` false says that ``on_startup`` raised: the
+        application stays disabled, as one of this process does. One that a
+        previous process had enabled is disabled again, until a process of it
+        starts.
         """
         presented = {name: meta.get(name) for name in ("well_known", "default_well_known")}
         for name, routes in presented.items():
@@ -379,15 +478,26 @@ class KBusMixin:
             raise kbus.Refused(f"application {code!r} refused: {exc}") from exc
         self.kbus_spawners[app.spawner].joined(f"application:{code}")
         self.kbus_pids[code] = meta["pid"]
-        app.mark_joined(declarations["declared_tags"], declarations["system_users"])
+        app.mark_joined(declarations["declared_tags"], declarations["system_users"],
+                        started=meta["started"])
+        if not meta["started"]:
+            logger.error("application %r: on_startup raised in its process: the application "
+                         "stays disabled", code)
+            if self.is_enabled(code):
+                self.disable_application(code, MOUNTING)
+                self.lifespan.start_activation(app)
         authentication = self.applications.get(AUTHENTICATION_CODE)
         if authentication is not None:
             authentication.create_declared_records(app)
 
     async def serve_kbus_call(self, message: kbus.Message, reply: Any) -> None:
         """The handler of the member: an http or websocket stream, ``joined``
-        from a process, ``forget_credentials`` or ``remote_call`` from the
-        server, or a message to serve.
+        or ``application_failed`` from a process, ``forget_credentials``,
+        ``remote_call`` or ``remove`` from the server, or a message to serve.
+
+        ``application_failed`` removes the application of the process that
+        sent it. The answer says that the removal started: the removal is a
+        task of its own, which goes on when the answer is lost.
 
         ``reply`` is a ``kbus.Stream`` for a forwarded http request or
         websocket, ``None`` for a send: the message is served, nothing answers.
@@ -400,6 +510,15 @@ class KBusMixin:
             return
         if message.meta["route"] == "joined":
             self._external_joined(message.meta["from"], message.meta)
+            await reply.send(kbus.Message())
+            return
+        if message.meta["route"] == "application_failed":
+            self.begin_removal(message.meta["from"], failed=True)
+            if reply is not None:
+                await reply.send(kbus.Message())
+            return
+        if message.meta["route"] == "remove":
+            await self.remove_live(self.kbus_role.partition(":")[2])
             await reply.send(kbus.Message())
             return
         if message.meta["route"] == "spa_push":
@@ -469,13 +588,17 @@ class KBusMixin:
         """Live as the process of one role: lifespan, join, wait, shutdown.
 
         No HTTP listener is opened. The URL is popped from
-        ``KAJENN_KBUS_PARENT``; the member connects after the hosted
-        application's ``on_startup`` returned, then calls ``server.joined``
+        ``KAJENN_KBUS_PARENT``; the member connects before the hosted
+        application's ``on_startup`` runs, so that it can call the server or
+        give up. After it, the process calls ``server.joined``
         with the well-known paths that application answers and gives as default
         (``active_well_known()`` and ``active_default_well_known()``, public path
-        → route), its ``declared_tags`` and ``system_users``, and the pid.
+        → route), its ``declared_tags`` and ``system_users``, the pid, and
+        ``started``, false when ``on_startup`` raised.
         SIGTERM, SIGINT or the loss of the connection to the server closes the
-        member and runs the shutdown.
+        member and runs the shutdown. A removal in progress ends first; the
+        removed application is no longer registered, so the shutdown does not
+        run its ``on_shutdown``.
         """
         scheme, _, rest = os.environ.pop(PARENT_VARIABLE).partition("://")
         credentials, _, location = rest.partition("@")
@@ -486,33 +609,37 @@ class KBusMixin:
             loop.add_signal_handler(sig, stop.set)
         inbox: asyncio.Queue[Message] = asyncio.Queue()
         outbox: asyncio.Queue[Message] = asyncio.Queue()
+        app = self.applications[code]
+        member = kbus.Member(code, secret=token, handler=self.serve_kbus_call,
+                             limits=self.kbus_options.get("limits"))
+        await member.connect(f"{scheme}://{location}", ssl=ssl.create_default_context(
+            cafile=self.kbus_options.get("cafile")) if scheme == "wss" else None)
+        self._kbus_member = member
         lifespan = asyncio.create_task(
             self({"type": "lifespan", "asgi": {"version": "3.0"}}, inbox.get, outbox.put))
         await inbox.put({"type": "lifespan.startup"})
         started = await outbox.get()
         if started["type"] != "lifespan.startup.complete":
+            await member.close()
             raise RuntimeError(f"role {self.kbus_role} failed to start: {started}")
-        member = kbus.Member(code, secret=token, handler=self.serve_kbus_call,
-                             limits=self.kbus_options.get("limits"))
         try:
-            await member.connect(f"{scheme}://{location}", ssl=ssl.create_default_context(
-                cafile=self.kbus_options.get("cafile")) if scheme == "wss" else None)
-            self._kbus_member = member
-            app = self.applications[code]
-            await member.call(f"{SERVER_MEMBER}.joined", kbus.Message({
-                "well_known": app.active_well_known(),
-                "default_well_known": app.active_default_well_known(),
-                "declared_tags": app.declared_tags,
-                "system_users": app.system_users,
-                "pid": os.getpid()}))
+            if self.application_state(code)[1] != REMOVING and code in self.applications:
+                await member.call(f"{SERVER_MEMBER}.joined", kbus.Message({
+                    "well_known": app.active_well_known(),
+                    "default_well_known": app.active_default_well_known(),
+                    "declared_tags": app.declared_tags,
+                    "system_users": app.system_users,
+                    "pid": os.getpid(),
+                    "started": code not in self.lifespan.failed_startups}))
             ended = asyncio.create_task(member.connected.wait_closed())
             stopped = asyncio.create_task(stop.wait())
             await asyncio.wait({ended, stopped}, return_when=asyncio.FIRST_COMPLETED)
             ended.cancel()
             stopped.cancel()
         finally:
-            if member.connection is not None:
-                await member.close()
+            if self.application_state(code)[1] == REMOVING:
+                await self.remove_live(code)
+            await member.close()
             await inbox.put({"type": "lifespan.shutdown"})
             await outbox.get()
             await lifespan
@@ -592,12 +719,16 @@ class KBusMixin:
         ``x-tytx-transport: json`` header, so the route answers in TYTX json;
         the avatar rebuilt from ``meta["auth"]`` with its group, no session,
         ``"kajenn.kbus": True`` and ``"kajenn.channel"`` when ``meta`` carries
-        one. The answer has ``meta={"status", "format": "json"}`` and the
+        one. For a message from the process of an application the avatar
+        does not get the ``MANAGEMENT_TAGS`` it declares. The answer has
+        ``meta={"status", "format": "json"}`` and the
         response body as payload; an ``HTTPException`` becomes its status with
         its detail as TYTX json, any other exception a 500.
         """
         meta = message.meta
         auth = meta.get("auth")
+        if auth is not None and meta.get("from", SERVER_MEMBER) != SERVER_MEMBER:
+            auth = {**auth, "tags": [tag for tag in auth["tags"] if tag not in MANAGEMENT_TAGS]}
         path = meta["path"]
         scope: Scope = {
             "type": "http",

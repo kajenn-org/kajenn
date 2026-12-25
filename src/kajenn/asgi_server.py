@@ -84,11 +84,12 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import kbus
 from genro_builders.builder import BuilderBase
 
 from .auth import AuthMixin
 from .auth.mixin import AUTHENTICATION_CODE
-from .kbus_mixin import KBusMixin
+from .kbus_mixin import SERVER_MEMBER, KBusMixin
 from .config.elements import AsgiServerGrammar
 from .config.default_config import DefaultConfig
 from .config.handler import ConfigurationHandler
@@ -166,7 +167,6 @@ class AsgiServer(
         super().__init__(**kwargs)
         self._register_configured_databases(self.config)
         self._removals: dict[str, asyncio.Task[None]] = {}
-        self._failed_removals: set[str] = set()
         if role is None:
             self.watch_applications()
 
@@ -261,32 +261,44 @@ class AsgiServer(
         if pathlist:
             return
         code = node.attr.get("code") or node.label
-        if code not in self.applications or code in self._removals:
-            return
-        failed = code in self._failed_removals
-        self._failed_removals.discard(code)
-        task = asyncio.get_running_loop().create_task(
-            self.remove_application(code, failed=failed))
-        self._removals[code] = task
-        task.add_done_callback(lambda _: self._removals.pop(code, None))
+        if code in self.applications:
+            self.begin_removal(code)
+
+    def begin_removal(self, code: str, *, failed: bool = False) -> asyncio.Task[None]:
+        """Start the removal of the application ``code`` in a task of its own.
+
+        Its node, when it has one, leaves the configuration. A removal already
+        in progress is the one returned: the first request says whether the
+        application ``failed``.
+        """
+        removal = self._removals.get(code)
+        if removal is None:
+            removal = self._removals[code] = asyncio.get_running_loop().create_task(
+                self.remove_application(code, failed=failed))
+            removal.add_done_callback(lambda _: self._removals.pop(code, None))
+            if self.application_nodes.get_node(code) is not None:
+                self.application_nodes.pop(code)
+        return removal
 
     async def remove_live(self, code: str, *, failed: bool = False) -> None:
-        """Remove the application ``code`` by taking its node out of the configuration.
+        """Remove the application ``code``, and return when it is gone.
 
-        An application that has no node (built by hand, not from the
-        configuration) is removed directly.
+        A caller that is cancelled leaves the removal in progress.
         """
-        nodes = self.application_nodes
-        if nodes.get_node(code) is None:
-            await self.remove_application(code, failed=failed)
-            return
-        if failed:
-            self._failed_removals.add(code)
-        nodes.pop(code)
-        await self._removals[code]
+        removal = self.begin_removal(code, failed=failed)
+        await asyncio.wait({removal})
+        removal.result()
 
     async def application_failed(self, app: Any) -> None:
-        """Send ``remove`` for ``app`` to ``_server`` over the KajennBus, as the application itself."""
+        """Send ``remove`` for ``app`` to ``_server`` over the KajennBus, as the application itself.
+
+        In an application's dedicated process, ask the server to remove it:
+        the call returns when the server started the removal, which then
+        runs ``on_remove`` here.
+        """
+        if self.kbus_role is not None:
+            await self.kbus_member.call(f"{SERVER_MEMBER}.application_failed", kbus.Message())
+            return
         await self.kbus_call(
             f"/{MANAGEMENT_CODE}/applications/remove", {"code": app.code},
             auth=Avatar(f"application:{app.code}", [SERVER_ADMIN_TAG]),

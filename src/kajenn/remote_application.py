@@ -27,7 +27,8 @@ by the mount to the spawned process with ``remote_call``: the server's
 mount answers with a call to ``remote_call``. The
 methods this class defines itself stay local: ``on_startup`` waits for
 ``joined``, ``on_shutdown`` and ``plugin_configuration`` do nothing, because
-the spawned process runs all three in its own lifespan. ``declared_tags`` and
+the spawned process runs all three in its own lifespan. ``on_remove`` runs on
+the real application, in the spawned process. ``declared_tags`` and
 ``system_users`` are those the spawned process presented at its last
 ``joined``, empty before it joins.
 
@@ -52,6 +53,7 @@ from .exceptions import ExternalFailure, HTTPException, Redirect, failure_text
 from ._http_metrics import ROUTE_SCOPE_KEY
 from .http_record import HttpRecord
 from .middleware.base import headers_dict
+from .middleware.session import SessionMiddleware
 from .response import Response
 from .session.avatar import Avatar
 from .spa_transport import prepare_visit
@@ -204,19 +206,32 @@ class RemoteApplication(BaseApplication):
         return self._system_users
 
     def mark_joined(
-        self, declared_tags: list[dict[str, Any]], system_users: list[dict[str, Any]]
+        self, declared_tags: list[dict[str, Any]], system_users: list[dict[str, Any]],
+        *, started: bool = True,
     ) -> None:
-        """Record that the spawned process sent ``joined``, with its declarations."""
+        """Record that the spawned process sent ``joined``, with its declarations.
+
+        ``started`` false says that the ``on_startup`` of the real application
+        raised: ``on_startup`` of this mount waits for the next process.
+        """
         self._declared_tags = declared_tags
         self._system_users = system_users
-        self._joined.set()
+        if started:
+            self._joined.set()
+        else:
+            self._joined.clear()
 
     async def on_startup(self) -> None:
-        """Return once the spawned process has joined: then the server sends ``ready``."""
+        """Return once the spawned process has joined with its application started:
+        then the server sends ``ready``."""
         await self._joined.wait()
 
     def on_shutdown(self) -> None:
         """Do nothing: the spawned process runs ``on_shutdown`` in its own lifespan."""
+
+    async def on_remove(self) -> None:
+        """Run ``on_remove`` on the real application, in the spawned process."""
+        await self.server.remove_in_process(self.code)
 
     def plugin_configuration(self) -> None:
         """Do nothing: the spawned process runs ``plugin_configuration`` in its own lifespan."""
@@ -346,7 +361,8 @@ class RemoteApplication(BaseApplication):
                 meta["path"] = self.forwarded_path(scope)
                 record = HttpRecord().encode_request(
                     {**scope, "path": meta["path"], "raw_path": meta["path"].encode(),
-                     "root_path": ""},
+                     "root_path": "",
+                     "headers": self._without_session_cookie(scope["headers"])},
                     bytes(body))
                 started = False
                 try:
@@ -357,6 +373,8 @@ class RemoteApplication(BaseApplication):
                             raise kbus.LinkLost("the answer ended before it started")
                         scope[ROUTE_SCOPE_KEY] = head.meta.get("route_name", "")
                         if "failure" in head.meta:
+                            head.meta["failure"]["headers"] = self._without_session_set_cookie(
+                                head.meta["failure"].get("headers", []))
                             raise raised_failure(head.meta["failure"])
                         deadline.reschedule(None)
                         self._slots.release()
@@ -377,6 +395,20 @@ class RemoteApplication(BaseApplication):
         """The path of ``scope`` as the process sees it: the mount put back in front."""
         return "/" + self.mount + scope["path"] if self.mount else scope["path"]
 
+    def _without_session_cookie(self, headers: Any) -> list[tuple[bytes, bytes]]:
+        """The headers of a request without the cookie of the server's session.
+
+        The session stays in this process: the token would let the spawned
+        process act as the browser. Every other cookie travels.
+        """
+        layer = self.server.get_middleware(SessionMiddleware)
+        return list(headers) if layer is None else layer.without_cookie(headers)
+
+    def _without_session_set_cookie(self, headers: list[list[str]]) -> list[list[str]]:
+        """The headers of an answer without a ``Set-Cookie`` of the server's session cookie."""
+        layer = self.server.get_middleware(SessionMiddleware)
+        return headers if layer is None else layer.without_set_cookie(headers)
+
     async def _relay(self, head, stream, scope, receive, send) -> None:
         """Write the answer: the start from ``head``, then one body per message.
 
@@ -389,7 +421,8 @@ class RemoteApplication(BaseApplication):
         """
         await send({"type": "http.response.start", "status": head.meta["status"],
                     "headers": [(name.encode("latin-1"), value.encode("latin-1"))
-                                for name, value in head.meta["headers"]]})
+                                for name, value in self._without_session_set_cookie(
+                                    head.meta["headers"])]})
 
         async def forward() -> None:
             async for chunk in stream:
@@ -435,7 +468,8 @@ class RemoteApplication(BaseApplication):
         """
         path = self.forwarded_path(scope)
         record = HttpRecord().encode_websocket(
-            {**scope, "path": path, "raw_path": path.encode(), "root_path": ""})
+            {**scope, "path": path, "raw_path": path.encode(), "root_path": "",
+             "headers": self._without_session_cookie(scope["headers"])})
         client_open = True
         application_closed = False
 
@@ -462,6 +496,9 @@ class RemoteApplication(BaseApplication):
                 forwarding = asyncio.create_task(to_application(stream))
                 try:
                     async for message in stream:
+                        if "headers" in message.meta:
+                            message.meta["headers"] = self._without_session_set_cookie(
+                                message.meta["headers"])
                         event = websocket_event(message)
                         await send(event)
                         if event["type"] == "websocket.close":

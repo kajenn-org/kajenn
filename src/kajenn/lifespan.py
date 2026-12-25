@@ -110,6 +110,7 @@ class Lifespan:
         self._logger = logging.getLogger(__name__)
         self._activations: set[asyncio.Task[None]] = set()
         self._started = False
+        self._failed_startups: set[str] = set()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:  # noqa: ARG002
         """Drive the ASGI lifespan protocol: startup then shutdown, both acked.
@@ -219,6 +220,11 @@ class Lifespan:
             await self.server.application_ready(app)
 
     @property
+    def failed_startups(self) -> set[str]:
+        """The codes of the applications whose ``on_startup`` raised in ``startup``."""
+        return self._failed_startups
+
+    @property
     def started(self) -> bool:
         """Whether ``lifespan.startup`` ran: an application added now is activated at once."""
         return self._started
@@ -264,7 +270,7 @@ class Lifespan:
         return list(self.server.applications.values())
 
     async def _run_hook(self, app: BaseApplication) -> None:
-        """Call ``app.on_startup``; a raise is logged, the sequence continues.
+        """Call ``app.on_startup``; a raise is logged and kept, the sequence continues.
 
         ``FatalBootError`` propagates instead — the hook declared the server
         must not start.
@@ -278,6 +284,7 @@ class Lifespan:
         except FatalBootError:
             raise
         except Exception:
+            self._failed_startups.add(app.code)
             self._logger.exception("%s.on_startup raised", type(app).__name__)
 
     def _shutdown_failed(self, code: str, exception: Exception) -> None:

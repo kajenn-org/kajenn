@@ -75,6 +75,29 @@ class SessionMiddleware(BaseMiddleware):
         """The session cookie value carried by the request, or ``None``."""
         return cookie_value(scope, self._cookie_name)
 
+    def without_cookie(self, headers: Any) -> list[tuple[bytes, bytes]]:
+        """The request ``headers`` with this layer's cookie taken out of ``Cookie``.
+
+        A ``Cookie`` header that carried nothing else is dropped.
+        """
+        kept: list[tuple[bytes, bytes]] = []
+        for name, value in headers:
+            if name.lower() == b"cookie":
+                pairs = [pair.strip() for pair in value.decode("latin-1").split(";")]
+                pairs = [pair for pair in pairs
+                         if pair.partition("=")[0].strip() != self._cookie_name]
+                if not any(pairs):
+                    continue
+                value = "; ".join(pairs).encode("latin-1")
+            kept.append((name, value))
+        return kept
+
+    def without_set_cookie(self, headers: list[list[str]]) -> list[list[str]]:
+        """The answer ``headers``, text pairs, without a ``Set-Cookie`` of this layer's cookie."""
+        return [[name, value] for name, value in headers
+                if name.lower() != "set-cookie"
+                or value.partition("=")[0].strip() != self._cookie_name]
+
     def get_session(self, scope: Scope) -> Any | None:
         """The session the store holds for this scope's cookie, or ``None``.
 

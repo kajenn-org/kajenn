@@ -391,7 +391,8 @@ class BaseServer:
         """Make the application ``code`` answer 503; its instance stays registered.
 
         ``reason`` is ``SWITCHED_OFF`` (the default) or ``REMOVING``: both
-        answer 503 without ``Retry-After``. ``LookupError`` when no application
+        answer 503 without ``Retry-After``; ``MOUNTING``, for an application
+        that starts again, answers 503 with it. ``LookupError`` when no application
         has that code; ``ValueError`` for the management application, which is
         never disabled.
         """
