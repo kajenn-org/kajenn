@@ -83,7 +83,7 @@ The next sections are a proposal. The owner did not decide them.
 #### What the process contains
 
 1. The application.
-2. One kbus member. It receives a request, gives it directly to the application and sends the answer. It does not call `demux`.
+2. One kbus member. It receives a request, gives it directly to the application and sends the answer. It does not call `demux`. When the application calls its own route with `kbus_call`, the fake parent removes the mount from the path.
 3. The fake parent, the object that the application reads as `self.server`.
 
 *Answers of the fake parent*
@@ -92,7 +92,7 @@ The next sections are a proposal. The owner did not decide them.
 |---|---|
 | `config` | `authenticate` |
 | `databases`, `take_database`, `release_databases` | `kbus_call`, `kbus_post` to other applications |
-| `run_sync`, `run_on_loop` | `send_message` to a page |
+| `run_sync`, `run_on_loop` | `send_message` and `forward_spa_message` to a page |
 | `requests` of the application | `applications_broadcast` |
 | `external_url`, `debug`, route plugins, process metrics | `application_failed` |
 
@@ -124,9 +124,9 @@ The next sections are a proposal. The owner did not decide them.
 | Class | Imported by the server and by the process | Sent as text, `module:Class`. Only the process imports it. |
 | Data that the server reads from the class | Read on the class | Sent by the process with `server.joined`, with the well-known paths and the tags |
 | Name of one start of the process | The pid | A value that the server creates for each start |
-| Version | Always the same | Sent with `server.joined`. The server refuses a version that is not compatible. |
+| Version | Always the same | Sent at the connection. The server refuses a protocol that is not compatible before it sends the configuration. |
 | Address of the server | The address where it listens | An address that the process can call, written in the recipe when it is different |
-| Secrets | The environment of the server | The environment of the process, read by `EnvResolver`. A child process receives it from the server, a container from its declaration. |
+| Secrets | The environment of the server | The environment of the process, read by `EnvResolver`. A container receives it from its declaration. For a child process see d-environment (→ d-environment). |
 
 With `spawner="subprocess"` the recipe does not change. The recipe holds the class, and the server gets the text from it.
 
@@ -140,7 +140,7 @@ apps.application(code="alfa", app_class=Alfa, spawner="subprocess")
 
 # different image: the server does not have the code of beta
 apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
-                 spawner="container", image="registry.example.com/beta:1.4")
+                 image="registry.example.com/beta:1.4")
 ```
 
 - The image of `beta` contains Python, kajenn, the package of `beta` and the start command of the light process. It contains no `config.py`.
@@ -208,9 +208,9 @@ These points are necessary before use:
 #### Start of the process
 
 1. The spawner starts the process, or the container, with the kbus URL.
-2. The process connects and receives the text of the class, its parameters and the configuration.
+2. The process connects and sends its protocol number. The server accepts it, then sends the text of the class, its parameters and the configuration.
 3. The process imports the class, builds the application and runs `on_startup`.
-4. The process calls `server.joined` with its declarations and its version. After that it receives the requests.
+4. The process calls `server.joined` with its declarations. After that it receives the requests. If `on_startup` fails, the application is disabled, as in process.
 
 The process always opens the connection. The server never calls the container.
 
@@ -231,6 +231,15 @@ The path stays `applications.alfa`. Thus `self.config("parameters.title")` does 
 
 Tested on 2026-12-25 in one process: the configuration, sent as tags, attributes and children, gives the same values after the rebuild. Classes travel as text, resolvers as resolvers.
 
+#### Border between the server and the process
+
+The tests of 2026-12-25 on `develop` showed that each rule is broken today.
+
+- The process of an application accepts messages only from the server.
+- The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.
+- The session cookie of the server does not go to the process. A `Set-Cookie` of the process with the same name does not go to the browser.
+- The removal of an application cancels its kbus credential.
+
 #### Command from one application to another
 
 ```python
@@ -247,12 +256,13 @@ The line is the same when `alfa` and `beta` are in process or remote. Two remote
 
 | Step | Change | Effect |
 |---|---|---|
-| 1 | `kajenn/__init__.py` loads each name on first use. `from kajenn import X` does not change. `jwt` and `genro_storage` load when they are used. | About 4 MiB less in the process of today (measured). The rest of the saving comes with step 4. |
-| 2 | The process gives the request directly to the application, without the second `demux`. | One selection for each request. No effect on memory. |
-| 3 | The databases, the threads and the request registry leave `BaseServer` for a common part. `KBusMixin` is divided: the start of the processes stays in the server, the reception of the requests becomes a separate part. | One copy of the code for the server and the fake parent. |
-| 4 | The fake parent and the new start command replace `kajenn serve --role`. They follow the contract for the two cases. The spawner is still `subprocess`. | Import cost from 42 MiB (no resolver in the configuration) to 50 MiB (with a resolver and storage). The modules of the other applications are not imported. |
-| 5 | Test in CI: the same process in a second container, with a different image, without `config.py` and without the files of the server. The test starts the container. | Proof that the contract is sufficient, before a container spawner exists. The memory is measured there, on Linux. |
-| 6 | The spawner that starts a container from the recipe. | The image is declared in the recipe. The process does not change. |
+| 1 | `kajenn/__init__.py` loads each name on first use. `from kajenn import X` does not change. `jwt` and `genro_storage` load when they are used. | About 4 MiB less in the process of today (measured). The rest of the saving comes with step 5. |
+| 2 | The border between the server and the process, on the process of today. | The four rules of the border are true. No effect on memory. |
+| 3 | The configuration travels over kbus. A trial runs one application from start to stop, without `config.py`. | The list of what the fake parent must give, before the code moves. |
+| 4 | The databases, the threads and the request registry leave `BaseServer` for a common part. `KBusMixin` is divided: the start of the processes stays in the server, the reception of the requests becomes a separate part. | One copy of the code for the server and the fake parent. |
+| 5 | The fake parent and the new start command replace `kajenn serve --role`. They follow the contract for the two cases. The spawner is still `subprocess`. | Import cost from 42 MiB (no resolver in the configuration) to 50 MiB (with a resolver and storage). The modules of the other applications are not imported. |
+| 6 | Test in CI: the same process in a second container, with a different image, without `config.py` and without the files of the server. The test starts the container. | Proof that the contract is sufficient, before a container spawner exists. The memory is measured there, on Linux. |
+| 7 | The spawner that starts a container from the recipe. | The image is declared in the recipe. The process does not change. |
 
 The new classes and the new command have no name. The owner gives the names.
 
@@ -284,8 +294,11 @@ The new classes and the new command have no name. The owner gives the names.
    2. **kajenn, with more than one process for an application** *(example in the full document)*
    → Choice: **kajenn-orchestra, inside the application** (GP, 2026-12-25)
 - **d-platform-place** `proposed` — Where does the recipe say which platform executes the commands of `/_server/host/`?
-   1. **One time, in the configuration of the server**: Proposed. The same recipe runs on a different platform with one changed value. All the remote applications of a server use the same platform.
+   1. **One time, in the configuration of the server**: Proposed. The same recipe runs on a different platform with one changed value. An application without an image is a child process. An application with an image is started by that platform.
    2. **On each application, with the value of spawner**: One server can use child processes and containers together. A change of platform changes each application.
+- **d-environment** `open` — Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.
+   1. **The variables of the system and the variables that its configuration reads**: Proposed. A variable that the code reads directly from `os.environ` does not arrive.
+   2. **All of them, as today**: Nothing breaks. The application can read the secrets of the server.
 - **d-foreign-applications** `open` — Applications not written with kajenn (WSGI, or ASGI such as Django) do not use `self.server`. Do they get a process with kbus only?
    1. **Yes, as separate work after this proposal**: Proposed. The part that receives the requests from kbus is separate from the fake parent, thus it can be used again.
    2. **No**
