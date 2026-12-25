@@ -111,11 +111,13 @@ addopts = "-v --cov=kajenn --cov-report=term-missing"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
-# The external-application tests start real `kajenn serve --role` processes
+# The external-application tests start real `python -m kajenn.remote` processes
 # (SubprocessSpawner). `patch = ["subprocess"]` makes coverage start in every
 # Python child of the measured run, through the `.pth` file coverage installs
-# in site-packages; each child writes its own data file and pytest-cov combines
-# them into the report. `sigterm` saves the data of a child ended by SIGTERM.
+# in site-packages. Such a process does not inherit the environment: the fixture
+# `measured_processes` (tests/conftest.py) gives it the variable coverage needs.
+# Each child writes its own data file and pytest-cov combines them into the
+# report. `sigterm` saves the data of a child ended by SIGTERM.
 [tool.coverage.run]
 patch = ["subprocess"]
 sigterm = true

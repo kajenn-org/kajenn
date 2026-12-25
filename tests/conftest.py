@@ -59,7 +59,7 @@ import pytest
 from genro_toolbox.smartasync import set_sync
 from prometheus_client.parser import text_string_to_metric_families
 
-from kajenn import AsgiServer
+from kajenn import AsgiServer, spawner
 from kajenn.config import HOME_ENV
 from kajenn.types import Message, Scope
 from tests.storage_support import add_user, issue_token
@@ -82,6 +82,17 @@ def kajenn_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home.mkdir()
     monkeypatch.setenv(HOME_ENV, str(home))
     return home
+
+
+@pytest.fixture(autouse=True)
+def measured_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: coverage also measures the processes of the remote applications.
+
+    Coverage starts in a child process when it finds its own variable there,
+    and those processes do not inherit the environment of the server.
+    """
+    monkeypatch.setattr(spawner, "SYSTEM_VARIABLES",
+                        (*spawner.SYSTEM_VARIABLES, "COVERAGE_PROCESS_CONFIG"))
 
 
 @pytest.fixture(autouse=True)
