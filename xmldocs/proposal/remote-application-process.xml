@@ -305,6 +305,15 @@ await self.server.kbus_call("/beta/total", {"order": 7})
       </option>
     </decision>
 
+    <decision id="d-kbus-times" status="decided">
+      <question>Is the time after which kbus closes a connection that does not answer fixed?</question>
+      <option id="d-kbus-times-configurable" title="No: it is a parameter of kbus, set in the recipe of kajenn">
+        <p>Today the total is 50 seconds: 20 between two checks, 20 for the answer and 10 to close. During this time a frozen container keeps its name, and its replacement cannot connect. The names of the parameters are not decided. The defaults do not change, because a short time also disconnects a process that is only busy.</p>
+      </option>
+      <option id="d-kbus-times-fixed" title="Yes, as today"/>
+      <choice option="d-kbus-times-configurable" by="GP" date="2026-12-25"/>
+    </decision>
+
     <decision id="d-removal-lasts" status="proposed">
       <question>How long does the removal of an application last?</question>
       <option id="d-removal-lasts-restart" title="Until the server restarts, as today">

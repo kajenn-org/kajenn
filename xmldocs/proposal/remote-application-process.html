@@ -358,6 +358,10 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
         </ul>
       </li></ol></div>
 
+    <div class="box decision decision-decided" id="d-kbus-times"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-kbus-times</span></div><div class="question">Is the time after which kbus closes a connection that does not answer fixed?</div><ol class="options"><li id="d-kbus-times-configurable" class="chosen"><b>No: it is a parameter of kbus, set in the recipe of kajenn</b>
+        <p>Today the total is 50 seconds: 20 between two checks, 20 for the answer and 10 to close. During this time a frozen container keeps its name, and its replacement cannot connect. The names of the parameters are not decided. The defaults do not change, because a short time also disconnects a process that is only busy.</p>
+      </li><li id="d-kbus-times-fixed"><b>Yes, as today</b></li></ol><div class="choice"><b>Choice: No: it is a parameter of kbus, set in the recipe of kajenn</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
     <div class="box decision decision-proposed" id="d-removal-lasts"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-removal-lasts</span></div><div class="question">How long does the removal of an application last?</div><ol class="options"><li id="d-removal-lasts-restart"><b>Until the server restarts, as today</b>
         <p>Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution. A restart of the container only does not bring the application back.</p>
       </li><li id="d-removal-lasts-stored"><b>Also after the restart</b>

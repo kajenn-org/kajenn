@@ -287,6 +287,10 @@ The new classes and the new command have no name. The owner gives the names.
 - **d-container-owner** `proposed` — Who keeps the container of an application in execution: first start, restart and replacement?
    1. **The platform, from a declaration in Git** *(example in the full document)*
    2. **kajenn, with a command that each platform executes in its own way** *(example in the full document)*
+- **d-kbus-times** `decided` — Is the time after which kbus closes a connection that does not answer fixed?
+   1. **No: it is a parameter of kbus, set in the recipe of kajenn**: Today the total is 50 seconds: 20 between two checks, 20 for the answer and 10 to close. During this time a frozen container keeps its name, and its replacement cannot connect. The names of the parameters are not decided. The defaults do not change, because a short time also disconnects a process that is only busy.
+   2. **Yes, as today**
+   → Choice: **No: it is a parameter of kbus, set in the recipe of kajenn** (GP, 2026-12-25)
 - **d-removal-lasts** `proposed` — How long does the removal of an application last?
    1. **Until the server restarts, as today**: Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution. A restart of the container only does not bring the application back.
    2. **Also after the restart**: It needs a permanent register of the removals and a command to enable the application again.
