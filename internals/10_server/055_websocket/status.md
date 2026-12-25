@@ -37,7 +37,7 @@ on that stream and hands it `websocket.disconnect` with code 1006 when the
 stream ends or fails (kbus_mixin.py:565-594). kbus is the kajenn-kbus library
 (`import kbus`, pyproject.toml:41). Tests: `tests/core/test_external_application_websocket.py`.
 
-Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`on_websocket`](../../../src/kajenn/server.py#BaseServer.on_websocket), [`RemoteApplication`](../../../src/kajenn/remote_application.py#RemoteApplication), [`_forward_websocket`](../../../src/kajenn/remote_application.py#RemoteApplication._forward_websocket), [`_serve_websocket_stream`](../../../src/kajenn/kbus_mixin.py#KBusMixin._serve_websocket_stream).
+Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`on_websocket`](../../../src/kajenn/server.py#BaseServer.on_websocket), [`RemoteApplication`](../../../src/kajenn/remote_application.py#RemoteApplication), [`_forward_websocket`](../../../src/kajenn/remote_application.py#RemoteApplication._forward_websocket), [`_serve_websocket_stream`](../../../src/kajenn/kbus_service.py#KBusServiceMixin._serve_websocket_stream).
 
 ## Page channel binding and the openchannel seam
 
@@ -84,7 +84,7 @@ and no private executor.
 differently overrides `run_sync` and every application follows it without
 changing a line. The base implementation makes that override optional.
 
-Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`run_sync`](../../../src/kajenn/server.py#BaseServer.run_sync).
+Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`run_sync`](../../../src/kajenn/application_parent.py#ApplicationParent.run_sync).
 
 ## Server-initiated page messages
 
@@ -222,7 +222,7 @@ recipe, a list on the server) and `max_concurrent`
 defaults to 16 (`WEBSOCKET_MAX_CONCURRENT` in
 [server.py](../../../src/kajenn/server.py)).
 
-Claim anchors: [`WsxConnection`](../../../src/kajenn/wsx.py#WsxConnection), [`_open_gate`](../../../src/kajenn/wsx.py#WsxConnection._open_gate), [`_read_messages`](../../../src/kajenn/wsx.py#WsxConnection._read_messages), [`_serve_message`](../../../src/kajenn/wsx.py#WsxConnection._serve_message), [`_request_scope`](../../../src/kajenn/wsx.py#WsxConnection._request_scope), [`WsxResponseEncoder`](../../../src/kajenn/wsx_payload.py#WsxResponseEncoder), [`ExternalFailure`](../../../src/kajenn/exceptions.py#ExternalFailure), [`refuse`](../../../src/kajenn/websocket.py#WebSocket.refuse), [`demux`](../../../src/kajenn/server.py#BaseServer.demux), [`on_websocket`](../../../src/kajenn/server.py#BaseServer.on_websocket), [`websocket`](../../../src/kajenn/config/elements.py#AsgiServerGrammar.websocket), [`authenticate`](../../../src/kajenn/server.py#BaseServer.authenticate), [`SessionMiddleware`](../../../src/kajenn/middleware/session.py#SessionMiddleware), [`get_session`](../../../src/kajenn/middleware/session.py#SessionMiddleware.get_session), [`HTTPException`](../../../src/kajenn/exceptions.py#HTTPException), [`MiddlewareMixin`](../../../src/kajenn/middleware/__init__.py#MiddlewareMixin).
+Claim anchors: [`WsxConnection`](../../../src/kajenn/wsx.py#WsxConnection), [`_open_gate`](../../../src/kajenn/wsx.py#WsxConnection._open_gate), [`_read_messages`](../../../src/kajenn/wsx.py#WsxConnection._read_messages), [`_serve_message`](../../../src/kajenn/wsx.py#WsxConnection._serve_message), [`_request_scope`](../../../src/kajenn/wsx.py#WsxConnection._request_scope), [`WsxResponseEncoder`](../../../src/kajenn/wsx_payload.py#WsxResponseEncoder), [`ExternalFailure`](../../../src/kajenn/exceptions.py#ExternalFailure), [`refuse`](../../../src/kajenn/websocket.py#WebSocket.refuse), [`demux`](../../../src/kajenn/server.py#BaseServer.demux), [`on_websocket`](../../../src/kajenn/server.py#BaseServer.on_websocket), [`websocket`](../../../src/kajenn/config/elements.py#AsgiServerGrammar.websocket), [`authenticate`](../../../src/kajenn/application_parent.py#ApplicationParent.authenticate), [`SessionMiddleware`](../../../src/kajenn/middleware/session.py#SessionMiddleware), [`get_session`](../../../src/kajenn/middleware/session.py#SessionMiddleware.get_session), [`HTTPException`](../../../src/kajenn/exceptions.py#HTTPException), [`MiddlewareMixin`](../../../src/kajenn/middleware/__init__.py#MiddlewareMixin).
 
 ## WebSocket facade and WSX envelope
 

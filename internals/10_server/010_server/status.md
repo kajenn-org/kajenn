@@ -9,7 +9,9 @@ below identify the executable contracts; they are not a new coverage percentage.
 
 `BaseServer` owns applications indexed by `code` and mount, the well-known
 paths they declare, database handlers, one lazy `WorkPool`, `Lifespan`,
-`RequestRegistry` and `WebSocketRegistry`.
+`RequestRegistry` and `WebSocketRegistry`. The pool, the lifespan, the request
+registry, the database handlers and the state come from its base class,
+`ApplicationParent`, which does not import uvicorn.
 `register_application` refuses duplicate codes and mounts before assigning the
 application's exactly-once `server` property. It then indexes the
 application's `active_well_known()` through `claim_well_known`. A well-known
@@ -28,7 +30,7 @@ Explicit constructor kwargs override configured values per kwarg.
 `AsgiServer` peels `site_name` and `site_home`; `site_home` becomes a
 `SiteHome`, read as `server.site_home`.
 
-Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`WorkPool`](../../../src/kajenn/pool.py#WorkPool), [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`RequestRegistry`](../../../src/kajenn/request_registry.py#RequestRegistry), [`register_application`](../../../src/kajenn/server.py#BaseServer.register_application), [`claim_well_known`](../../../src/kajenn/server.py#BaseServer.claim_well_known), [`AsgiServer`](../../../src/kajenn/asgi_server.py#AsgiServer), [`_server` appended](../../../src/kajenn/asgi_server.py#AsgiServer.__init__), [`SiteHome`](../../../src/kajenn/site_home.py#SiteHome).
+Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`ApplicationParent`](../../../src/kajenn/application_parent.py#ApplicationParent), [`WorkPool`](../../../src/kajenn/pool.py#WorkPool), [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`RequestRegistry`](../../../src/kajenn/request_registry.py#RequestRegistry), [`register_application`](../../../src/kajenn/server.py#BaseServer.register_application), [`claim_well_known`](../../../src/kajenn/server.py#BaseServer.claim_well_known), [`AsgiServer`](../../../src/kajenn/asgi_server.py#AsgiServer), [`_server` appended](../../../src/kajenn/asgi_server.py#AsgiServer.__init__), [`SiteHome`](../../../src/kajenn/site_home.py#SiteHome).
 
 Behavior evidence: `tests/core/test_server_app_always_present.py::TestTheKwargsRoad::test_a_bare_server_has_the_management_application`, `test_an_application_in_its_dedicated_process_mounts_no_server_application`.
 
@@ -59,7 +61,7 @@ loop, `serve_kbus_message`, `_serve_http_stream` and the task executor.
 
 Claim anchors: [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`demux`](../../../src/kajenn/server.py#BaseServer.demux), [`demux_well_known`](../../../src/kajenn/server.py#BaseServer.demux_well_known), [`WELL_KNOWN_PATTERN`](../../../src/kajenn/well_known.py#WELL_KNOWN_PATTERN), [`HIDDEN_SEGMENT_PREFIX`](../../../src/kajenn/well_known.py#HIDDEN_SEGMENT_PREFIX), [`RequestRegistry`](../../../src/kajenn/request_registry.py#RequestRegistry), [`current`](../../../src/kajenn/request_registry.py#RequestRegistry.current), [`WorkPool`](../../../src/kajenn/pool.py#WorkPool).
 
-Registry writers: [`wsx.py`](../../../src/kajenn/wsx.py#WsxConnection._serve_message), [`serve_kbus_message`](../../../src/kajenn/kbus_mixin.py#KBusMixin.serve_kbus_message), [`_serve_http_stream`](../../../src/kajenn/kbus_mixin.py#KBusMixin._serve_http_stream), [`tasks/executor.py`](../../../src/kajenn/tasks/executor.py#LocalTaskExecutor.execute).
+Registry writers: [`wsx.py`](../../../src/kajenn/wsx.py#WsxConnection._serve_message), [`serve_kbus_message`](../../../src/kajenn/kbus_service.py#KBusServiceMixin.serve_kbus_message), [`_serve_http_stream`](../../../src/kajenn/kbus_service.py#KBusServiceMixin._serve_http_stream), [`tasks/executor.py`](../../../src/kajenn/tasks/executor.py#LocalTaskExecutor.execute).
 
 Behavior evidence: `tests/core/test_well_known.py`, `tests/core/test_hidden_paths.py`, `tests/core/test_well_known_external.py`.
 
@@ -76,7 +78,7 @@ pool thread. A take outside a registered call raises `RuntimeError`.
 `AsgiServer` registers the configured databases after the cooperative chain.
 A database owned by an application this process does not serve is skipped.
 
-Claim anchors: [`add_database`](../../../src/kajenn/server.py#BaseServer.add_database), [`database_handler`](../../../src/kajenn/server.py#BaseServer.database_handler), [`take_database`](../../../src/kajenn/server.py#BaseServer.take_database), [`release_databases`](../../../src/kajenn/server.py#BaseServer.release_databases), [`_register_configured_databases`](../../../src/kajenn/asgi_server.py#AsgiServer._register_configured_databases).
+Claim anchors: [`add_database`](../../../src/kajenn/application_parent.py#ApplicationParent.add_database), [`database_handler`](../../../src/kajenn/application_parent.py#ApplicationParent.database_handler), [`take_database`](../../../src/kajenn/application_parent.py#ApplicationParent.take_database), [`release_databases`](../../../src/kajenn/application_parent.py#ApplicationParent.release_databases), [`_register_configured_databases`](../../../src/kajenn/asgi_server.py#AsgiServer._register_configured_databases).
 
 Behavior evidence: `tests/core/test_db.py::test_add_database_reuses_the_handler_and_refuses_a_claimed_name`, `test_a_take_outside_a_registered_call_is_an_error`, `test_an_application_in_its_dedicated_process_mounts_the_server_databases_and_its_own`.
 
@@ -88,7 +90,7 @@ thread and returns its result. Called on the loop thread, it closes the
 coroutine and raises `RuntimeError`. Called before any `run_sync`, it raises
 `RuntimeError` too.
 
-Claim anchors: [`run_sync`](../../../src/kajenn/server.py#BaseServer.run_sync), [`run_on_loop`](../../../src/kajenn/server.py#BaseServer.run_on_loop).
+Claim anchors: [`run_sync`](../../../src/kajenn/application_parent.py#ApplicationParent.run_sync), [`run_on_loop`](../../../src/kajenn/application_parent.py#ApplicationParent.run_on_loop).
 
 Behavior evidence: `tests/core/test_authentication_on_demand.py::test_a_pool_thread_runs_a_coroutine_on_the_loop`, `test_run_on_loop_refuses_the_loop_thread`.
 
@@ -127,7 +129,7 @@ process-exit deadline. The pool shutdown still waits for executor work.
 `AsgiServer.serve` resolves explicit host/port, configured values, then
 `127.0.0.1` and port 0. `debug` records a usage mode; the core does not branch on it.
 
-Claim anchors: [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`FatalBootError`](../../../src/kajenn/lifespan.py#FatalBootError), [`lifespan`](../../../src/kajenn/server.py#BaseServer.lifespan), [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`shutdown_timeout_seconds`](../../../src/kajenn/server.py#BaseServer.shutdown_timeout_seconds), [`AsgiServer`](../../../src/kajenn/asgi_server.py#AsgiServer).
+Claim anchors: [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`FatalBootError`](../../../src/kajenn/lifespan.py#FatalBootError), [`lifespan`](../../../src/kajenn/application_parent.py#ApplicationParent.lifespan), [`BaseServer`](../../../src/kajenn/server.py#BaseServer), [`shutdown_timeout_seconds`](../../../src/kajenn/server.py#BaseServer.shutdown_timeout_seconds), [`AsgiServer`](../../../src/kajenn/asgi_server.py#AsgiServer).
 
 Behavior evidence: [`startup`](../../../src/kajenn/lifespan.py#Lifespan.startup), [`shutdown`](../../../src/kajenn/lifespan.py#Lifespan.shutdown), [`_run_hook`](../../../src/kajenn/lifespan.py#Lifespan._run_hook), `tests/core/test_db.py::test_a_failed_open_stops_the_startup_and_closes_what_was_opened`, `tests/core/test_lifespan.py::test_a_fatal_startup_failure_stops_the_server`.
 

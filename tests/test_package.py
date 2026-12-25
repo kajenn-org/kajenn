@@ -131,6 +131,11 @@ def test_an_application_class_loads_neither_the_http_server_nor_the_login_librar
     assert not loaded & {"jwt", "httpx", "uvicorn", "genro_storage"}
 
 
+def test_the_parent_of_an_application_loads_no_http_server():
+    loaded = loaded_after("import kajenn.application_parent, kajenn.kbus_service")
+    assert not loaded & {"uvicorn", "genro_storage", "kajenn.server", "kajenn.asgi_server"}
+
+
 @pytest.mark.parametrize("package", ["kajenn", "kajenn.config"])
 def test_every_public_name_loads_in_a_new_interpreter(package):
     # One interpreter per name: a name must not work only because another

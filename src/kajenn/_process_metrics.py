@@ -57,7 +57,7 @@ from prometheus_client.metrics_core import (
 import kajenn
 
 if TYPE_CHECKING:
-    from .server import BaseServer
+    from .application_parent import ApplicationParent
 
 __all__: list[str] = []
 
@@ -65,7 +65,7 @@ __all__: list[str] = []
 class ProcessMetrics:
     """The process, pool, task, scheduler and startup families of one process."""
 
-    def __init__(self, server: BaseServer) -> None:
+    def __init__(self, server: ApplicationParent) -> None:
         self.server = server
         self._pool_queue = Histogram(
             "kajenn_pool_queue_seconds",

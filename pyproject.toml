@@ -155,13 +155,13 @@ disable_error_code = ["misc", "union-attr"]
 # although the composition always provides it at runtime — the dynamic
 # mixin category the parent policy explicitly anticipates.
 [[tool.mypy.overrides]]
-module = "kajenn.kbus_mixin"
+module = ["kajenn.kbus_mixin", "kajenn.kbus_service"]
 disable_error_code = ["misc", "union-attr"]
 
 # genro_tytx.to_tytx is declared ``str | bytes``: with the json or xml
 # transport it returns str, only msgpack returns bytes. mypy cannot narrow
-# on the transport argument, so ``.encode()`` on a json result (kbus_mixin,
-# above) and assigning it to a str (sse) read as errors. In kbus_mixin
+# on the transport argument, so ``.encode()`` on a json result (kbus_service,
+# above) and assigning it to a str (sse) read as errors. In those two
 # union-attr also covers the Optional members (kbus_member, the dispatcher)
 # it already reported before.
 [[tool.mypy.overrides]]

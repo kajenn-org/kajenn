@@ -63,7 +63,7 @@ from typing import TYPE_CHECKING, Iterable
 if TYPE_CHECKING:
     from .application import BaseApplication
     from .db import DbHandlerBase
-    from .server import BaseServer
+    from .application_parent import ApplicationParent
     from .types import Receive, Scope, Send
 
 RUNNING = "running"
@@ -105,7 +105,7 @@ class FatalBootError(Exception):
 class Lifespan:
     """ASGI lifespan handler, held by the server as a dual parent-child."""
 
-    def __init__(self, server: BaseServer) -> None:
+    def __init__(self, server: ApplicationParent) -> None:
         self.server = server
         self._logger = logging.getLogger(__name__)
         self._activations: set[asyncio.Task[None]] = set()

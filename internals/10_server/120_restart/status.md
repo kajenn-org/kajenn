@@ -36,7 +36,7 @@ its own `finally`, instead of being cancelled when the grace runs out. Any
 other endless source reads the same awaitable and ends the same way. Measured 2026-09-12 on a real
 `kajenn serve` with an SSE stream open: SIGTERM to process exit, 0.36 s.
 
-Claim anchors: [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`Lifespan.shutdown`](../../../src/kajenn/lifespan.py#Lifespan.shutdown), [`shutdown_timeout_seconds`](../../../src/kajenn/server.py#BaseServer.shutdown_timeout_seconds), [`UvicornServer`](../../../src/kajenn/server.py#UvicornServer), [`start_leaving`](../../../src/kajenn/server.py#BaseServer.start_leaving), [`get_until_leaving`](../../../src/kajenn/server.py#BaseServer.get_until_leaving).
+Claim anchors: [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`Lifespan.shutdown`](../../../src/kajenn/lifespan.py#Lifespan.shutdown), [`shutdown_timeout_seconds`](../../../src/kajenn/server.py#BaseServer.shutdown_timeout_seconds), [`UvicornServer`](../../../src/kajenn/server.py#UvicornServer), [`start_leaving`](../../../src/kajenn/application_parent.py#ApplicationParent.start_leaving), [`get_until_leaving`](../../../src/kajenn/application_parent.py#ApplicationParent.get_until_leaving).
 
 ## The shutdown hook an application saves through
 
