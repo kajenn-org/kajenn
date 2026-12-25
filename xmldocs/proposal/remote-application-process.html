@@ -205,7 +205,7 @@ apps.application(code="alfa", app_class=Alfa, spawner="subprocess")
 apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
                  image="registry.example.com/beta:1.4")</code></pre></figure>
       <ul>
-        <li>The image of <code>beta</code> contains Python, kajenn, the package of <code>beta</code> and the start command of the light process. It contains no <code>config.py</code>.</li>
+        <li>The image of <code>beta</code> contains Python, kajenn, the package of <code>beta</code> and the start command of the light process. That command replaces the <code>ENTRYPOINT</code> of the kajenn image. The image contains no <code>config.py</code>.</li>
         <li>When the class is text, <code>code</code> and <code>mount</code> are in the recipe, because the server cannot read them on the class.</li>
         <li>When the class is text, the server knows only the basic words of an application: <code>parameters</code>, <code>request</code>, <code>databases</code> and <code>plugin_configuration</code>. The process checks the values when it starts.</li>
         <li>kbus uses <code>wss://</code>. A unix socket does not leave the container. <code>server.kbus</code> already accepts this address.</li>
@@ -285,12 +285,13 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
     </section>
 
     <section class="section"><h3>Border between the server and the process</h3>
-      <p>The tests of 2026-12-25 on <code>develop</code> showed that each rule is broken today.</p>
+      <p>The tests of 2026-12-25 on <code>develop</code> showed that the first four rules are broken today. The removal of a remote application by itself also does not end.</p>
       <ul>
         <li>The process of an application accepts messages only from the server.</li>
         <li>The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.</li>
         <li>The session cookie of the server does not go to the process. A <code>Set-Cookie</code> of the process with the same name does not go to the browser.</li>
         <li>The removal of an application cancels its kbus credential.</li>
+        <li>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender.</li>
       </ul>
     </section>
 
@@ -304,8 +305,8 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
       <div class="table-wrap"><table><caption>Steps</caption>
         <tr><th>Step</th><th>Change</th><th>Effect</th></tr>
         <tr><td>1</td><td><code>kajenn/__init__.py</code> loads each name on first use. <code>from kajenn import X</code> does not change. <code>jwt</code> and <code>genro_storage</code> load when they are used.</td><td>About 4 MiB less in the process of today (measured). The rest of the saving comes with step 5.</td></tr>
-        <tr><td>2</td><td>The border between the server and the process, on the process of today.</td><td>The four rules of the border are true. No effect on memory.</td></tr>
-        <tr><td>3</td><td>The configuration travels over kbus. A trial runs one application from start to stop, without <code>config.py</code>.</td><td>The list of what the fake parent must give, before the code moves.</td></tr>
+        <tr><td>2</td><td>The border between the server and the process, on the process of today.</td><td>The rules of the border are true. No effect on memory.</td></tr>
+        <tr><td>3</td><td>The configuration travels over kbus. A trial runs one application from start to stop, without <code>config.py</code>. The server sends the path without the mount, and the process has no <code>demux</code>.</td><td>The list of what the fake parent must give, before the code moves.</td></tr>
         <tr><td>4</td><td>The databases, the threads and the request registry leave <code>BaseServer</code> for a common part. <code>KBusMixin</code> is divided: the start of the processes stays in the server, the reception of the requests becomes a separate part.</td><td>One copy of the code for the server and the fake parent.</td></tr>
         <tr><td>5</td><td>The fake parent and the new start command replace <code>kajenn serve --role</code>. They follow the contract for the two cases. The spawner is still <code>subprocess</code>.</td><td>Import cost from 42 MiB (no resolver in the configuration) to 50 MiB (with a resolver and storage). The modules of the other applications are not imported.</td></tr>
         <tr><td>6</td><td>Test in CI: the same process in a second container, with a different image, without <code>config.py</code> and without the files of the server. The test starts the container.</td><td>Proof that the contract is sufficient, before a container spawner exists. The memory is measured there, on Linux.</td></tr>
@@ -351,6 +352,12 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
         <p>The server needs no permission on the platform. The application is declared in two places, and the credential must be stable and known to both.</p>
       </li></ol></div>
 
+    <div class="box decision decision-open" id="d-first-container"><div class="box-head"><span class="tag tag-open">open</span><span class="muted">d-first-container</span></div><div class="question">Who starts the first container of an application?</div><ol class="options"><li id="d-first-container-outside"><b>The platform, from a declaration in Git</b>
+        <p>Proposed for the first use. The server waits for the connection and needs no permission on the platform. The credential is stable and comes from the configuration. A trial with two pods already works in this way, with the process of today.</p>
+      </li><li id="d-first-container-kajenn"><b>kajenn, with /_server/host/</b>
+        <p>It needs the code for that platform first. It stays the way for the applications added to a running server.</p>
+      </li></ol></div>
+
     <div class="box decision decision-decided" id="d-command-path"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-command-path</span></div><div class="question">Where are the commands to the platform?</div><ol class="options"><li id="d-command-path-server" class="chosen"><b>In the section host of _server: /_server/host/</b>
         <ul>
           <li><code>_server</code> is always present, and the server needs these commands at boot to start the applications.</li>
@@ -376,13 +383,13 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
       </li></ol><div class="choice"><b>Choice: kajenn-orchestra, inside the application</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
 
     <div class="box decision decision-proposed" id="d-platform-place"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-platform-place</span></div><div class="question">Where does the recipe say which platform executes the commands of <code>/_server/host/</code>?</div><ol class="options"><li id="d-platform-place-server"><b>One time, in the configuration of the server</b>
-        <p>Proposed. The same recipe runs on a different platform with one changed value. An application without an image is a child process. An application with an image is started by that platform.</p>
+        <p>Proposed. The same recipe runs on a different platform with one changed value. An application with <code>spawner="subprocess"</code> is a child process. An application with an image is started by that platform. The two together are an error at boot. Without the two, the application stays in process.</p>
       </li><li id="d-platform-place-application"><b>On each application, with the value of spawner</b>
         <p>One server can use child processes and containers together. A change of platform changes each application.</p>
       </li></ol></div>
 
-    <div class="box decision decision-open" id="d-environment"><div class="box-head"><span class="tag tag-open">open</span><span class="muted">d-environment</span></div><div class="question">Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.</div><ol class="options"><li id="d-environment-declared"><b>The variables of the system and the variables that its configuration reads</b>
-        <p>Proposed. A variable that the code reads directly from <code>os.environ</code> does not arrive.</p>
+    <div class="box decision decision-open" id="d-environment"><div class="box-head"><span class="tag tag-open">open</span><span class="muted">d-environment</span></div><div class="question">Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.</div><ol class="options"><li id="d-environment-declared"><b>The variables of the system, the variables that its configuration reads, and the names listed in the recipe</b>
+        <p>Proposed. The list is for the code and the libraries that read <code>os.environ</code>. The word in the recipe has no name.</p>
       </li><li id="d-environment-all"><b>All of them, as today</b>
         <p>Nothing breaks. The application can read the secrets of the server.</p>
       </li></ol></div>

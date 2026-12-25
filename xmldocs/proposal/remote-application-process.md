@@ -143,7 +143,7 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
                  image="registry.example.com/beta:1.4")
 ```
 
-- The image of `beta` contains Python, kajenn, the package of `beta` and the start command of the light process. It contains no `config.py`.
+- The image of `beta` contains Python, kajenn, the package of `beta` and the start command of the light process. That command replaces the `ENTRYPOINT` of the kajenn image. The image contains no `config.py`.
 - When the class is text, `code` and `mount` are in the recipe, because the server cannot read them on the class.
 - When the class is text, the server knows only the basic words of an application: `parameters`, `request`, `databases` and `plugin_configuration`. The process checks the values when it starts.
 - kbus uses `wss://`. A unix socket does not leave the container. `server.kbus` already accepts this address.
@@ -233,12 +233,13 @@ Tested on 2026-12-25 in one process: the configuration, sent as tags, attributes
 
 #### Border between the server and the process
 
-The tests of 2026-12-25 on `develop` showed that each rule is broken today.
+The tests of 2026-12-25 on `develop` showed that the first four rules are broken today. The removal of a remote application by itself also does not end.
 
 - The process of an application accepts messages only from the server.
 - The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.
 - The session cookie of the server does not go to the process. A `Set-Cookie` of the process with the same name does not go to the browser.
 - The removal of an application cancels its kbus credential.
+- An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender.
 
 #### Command from one application to another
 
@@ -257,8 +258,8 @@ The line is the same when `alfa` and `beta` are in process or remote. Two remote
 | Step | Change | Effect |
 |---|---|---|
 | 1 | `kajenn/__init__.py` loads each name on first use. `from kajenn import X` does not change. `jwt` and `genro_storage` load when they are used. | About 4 MiB less in the process of today (measured). The rest of the saving comes with step 5. |
-| 2 | The border between the server and the process, on the process of today. | The four rules of the border are true. No effect on memory. |
-| 3 | The configuration travels over kbus. A trial runs one application from start to stop, without `config.py`. | The list of what the fake parent must give, before the code moves. |
+| 2 | The border between the server and the process, on the process of today. | The rules of the border are true. No effect on memory. |
+| 3 | The configuration travels over kbus. A trial runs one application from start to stop, without `config.py`. The server sends the path without the mount, and the process has no `demux`. | The list of what the fake parent must give, before the code moves. |
 | 4 | The databases, the threads and the request registry leave `BaseServer` for a common part. `KBusMixin` is divided: the start of the processes stays in the server, the reception of the requests becomes a separate part. | One copy of the code for the server and the fake parent. |
 | 5 | The fake parent and the new start command replace `kajenn serve --role`. They follow the contract for the two cases. The spawner is still `subprocess`. | Import cost from 42 MiB (no resolver in the configuration) to 50 MiB (with a resolver and storage). The modules of the other applications are not imported. |
 | 6 | Test in CI: the same process in a second container, with a different image, without `config.py` and without the files of the server. The test starts the container. | Proof that the contract is sufficient, before a container spawner exists. The memory is measured there, on Linux. |
@@ -285,6 +286,9 @@ The new classes and the new command have no name. The owner gives the names.
 - **d-container-start** `proposed` — Who asks the platform to start the container of an application?
    1. **kajenn, with a command that each platform executes in its own way** *(example in the full document)*
    2. **A person, in the files of the platform**: The server needs no permission on the platform. The application is declared in two places, and the credential must be stable and known to both.
+- **d-first-container** `open` — Who starts the first container of an application?
+   1. **The platform, from a declaration in Git**: Proposed for the first use. The server waits for the connection and needs no permission on the platform. The credential is stable and comes from the configuration. A trial with two pods already works in this way, with the process of today.
+   2. **kajenn, with /_server/host/**: It needs the code for that platform first. It stays the way for the applications added to a running server.
 - **d-command-path** `decided` — Where are the commands to the platform?
    1. **In the section host of _server: /_server/host/** *(example in the full document)*
    2. **In a separate application, _host** *(example in the full document)*
@@ -294,10 +298,10 @@ The new classes and the new command have no name. The owner gives the names.
    2. **kajenn, with more than one process for an application** *(example in the full document)*
    → Choice: **kajenn-orchestra, inside the application** (GP, 2026-12-25)
 - **d-platform-place** `proposed` — Where does the recipe say which platform executes the commands of `/_server/host/`?
-   1. **One time, in the configuration of the server**: Proposed. The same recipe runs on a different platform with one changed value. An application without an image is a child process. An application with an image is started by that platform.
+   1. **One time, in the configuration of the server**: Proposed. The same recipe runs on a different platform with one changed value. An application with `spawner="subprocess"` is a child process. An application with an image is started by that platform. The two together are an error at boot. Without the two, the application stays in process.
    2. **On each application, with the value of spawner**: One server can use child processes and containers together. A change of platform changes each application.
 - **d-environment** `open` — Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.
-   1. **The variables of the system and the variables that its configuration reads**: Proposed. A variable that the code reads directly from `os.environ` does not arrive.
+   1. **The variables of the system, the variables that its configuration reads, and the names listed in the recipe**: Proposed. The list is for the code and the libraries that read `os.environ`. The word in the recipe has no name.
    2. **All of them, as today**: Nothing breaks. The application can read the secrets of the server.
 - **d-foreign-applications** `open` — Applications not written with kajenn (WSGI, or ASGI such as Django) do not use `self.server`. Do they get a process with kbus only?
    1. **Yes, as separate work after this proposal**: Proposed. The part that receives the requests from kbus is separate from the fake parent, thus it can be used again.

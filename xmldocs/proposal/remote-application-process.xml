@@ -126,7 +126,7 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
                  image="registry.example.com/beta:1.4")
 ]]></code>
       <list>
-        <item>The image of <c>beta</c> contains Python, kajenn, the package of <c>beta</c> and the start command of the light process. It contains no <c>config.py</c>.</item>
+        <item>The image of <c>beta</c> contains Python, kajenn, the package of <c>beta</c> and the start command of the light process. That command replaces the <c>ENTRYPOINT</c> of the kajenn image. The image contains no <c>config.py</c>.</item>
         <item>When the class is text, <c>code</c> and <c>mount</c> are in the recipe, because the server cannot read them on the class.</item>
         <item>When the class is text, the server knows only the basic words of an application: <c>parameters</c>, <c>request</c>, <c>databases</c> and <c>plugin_configuration</c>. The process checks the values when it starts.</item>
         <item>kbus uses <c>wss://</c>. A unix socket does not leave the container. <c>server.kbus</c> already accepts this address.</item>
@@ -206,12 +206,13 @@ apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
     </section>
 
     <section title="Border between the server and the process">
-      <p>The tests of 2026-12-25 on <c>develop</c> showed that each rule is broken today.</p>
+      <p>The tests of 2026-12-25 on <c>develop</c> showed that the first four rules are broken today. The removal of a remote application by itself also does not end.</p>
       <list>
         <item>The process of an application accepts messages only from the server.</item>
         <item>The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.</item>
         <item>The session cookie of the server does not go to the process. A <c>Set-Cookie</c> of the process with the same name does not go to the browser.</item>
         <item>The removal of an application cancels its kbus credential.</item>
+        <item>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender.</item>
       </list>
     </section>
 
@@ -227,8 +228,8 @@ await self.server.kbus_call("/beta/total", {"order": 7})
       <table title="Steps">
         <row head="true"><cell>Step</cell><cell>Change</cell><cell>Effect</cell></row>
         <row><cell>1</cell><cell><c>kajenn/__init__.py</c> loads each name on first use. <c>from kajenn import X</c> does not change. <c>jwt</c> and <c>genro_storage</c> load when they are used.</cell><cell>About 4 MiB less in the process of today (measured). The rest of the saving comes with step 5.</cell></row>
-        <row><cell>2</cell><cell>The border between the server and the process, on the process of today.</cell><cell>The four rules of the border are true. No effect on memory.</cell></row>
-        <row><cell>3</cell><cell>The configuration travels over kbus. A trial runs one application from start to stop, without <c>config.py</c>.</cell><cell>The list of what the fake parent must give, before the code moves.</cell></row>
+        <row><cell>2</cell><cell>The border between the server and the process, on the process of today.</cell><cell>The rules of the border are true. No effect on memory.</cell></row>
+        <row><cell>3</cell><cell>The configuration travels over kbus. A trial runs one application from start to stop, without <c>config.py</c>. The server sends the path without the mount, and the process has no <c>demux</c>.</cell><cell>The list of what the fake parent must give, before the code moves.</cell></row>
         <row><cell>4</cell><cell>The databases, the threads and the request registry leave <c>BaseServer</c> for a common part. <c>KBusMixin</c> is divided: the start of the processes stays in the server, the reception of the requests becomes a separate part.</cell><cell>One copy of the code for the server and the fake parent.</cell></row>
         <row><cell>5</cell><cell>The fake parent and the new start command replace <c>kajenn serve --role</c>. They follow the contract for the two cases. The spawner is still <c>subprocess</c>.</cell><cell>Import cost from 42 MiB (no resolver in the configuration) to 50 MiB (with a resolver and storage). The modules of the other applications are not imported.</cell></row>
         <row><cell>6</cell><cell>Test in CI: the same process in a second container, with a different image, without <c>config.py</c> and without the files of the server. The test starts the container.</cell><cell>Proof that the contract is sufficient, before a container spawner exists. The memory is measured there, on Linux.</cell></row>
@@ -298,6 +299,16 @@ await self.server.kbus_call("/beta/total", {"order": 7})
       </option>
     </decision>
 
+    <decision id="d-first-container" status="open">
+      <question>Who starts the first container of an application?</question>
+      <option id="d-first-container-outside" title="The platform, from a declaration in Git">
+        <p>Proposed for the first use. The server waits for the connection and needs no permission on the platform. The credential is stable and comes from the configuration. A trial with two pods already works in this way, with the process of today.</p>
+      </option>
+      <option id="d-first-container-kajenn" title="kajenn, with /_server/host/">
+        <p>It needs the code for that platform first. It stays the way for the applications added to a running server.</p>
+      </option>
+    </decision>
+
     <decision id="d-command-path" status="decided">
       <question>Where are the commands to the platform?</question>
       <option id="d-command-path-server" title="In the section host of _server: /_server/host/">
@@ -335,7 +346,7 @@ await self.server.kbus_call("/beta/total", {"order": 7})
     <decision id="d-platform-place" status="proposed">
       <question>Where does the recipe say which platform executes the commands of <c>/_server/host/</c>?</question>
       <option id="d-platform-place-server" title="One time, in the configuration of the server">
-        <p>Proposed. The same recipe runs on a different platform with one changed value. An application without an image is a child process. An application with an image is started by that platform.</p>
+        <p>Proposed. The same recipe runs on a different platform with one changed value. An application with <c>spawner="subprocess"</c> is a child process. An application with an image is started by that platform. The two together are an error at boot. Without the two, the application stays in process.</p>
       </option>
       <option id="d-platform-place-application" title="On each application, with the value of spawner">
         <p>One server can use child processes and containers together. A change of platform changes each application.</p>
@@ -344,8 +355,8 @@ await self.server.kbus_call("/beta/total", {"order": 7})
 
     <decision id="d-environment" status="open">
       <question>Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.</question>
-      <option id="d-environment-declared" title="The variables of the system and the variables that its configuration reads">
-        <p>Proposed. A variable that the code reads directly from <c>os.environ</c> does not arrive.</p>
+      <option id="d-environment-declared" title="The variables of the system, the variables that its configuration reads, and the names listed in the recipe">
+        <p>Proposed. The list is for the code and the libraries that read <c>os.environ</c>. The word in the recipe has no name.</p>
       </option>
       <option id="d-environment-all" title="All of them, as today">
         <p>Nothing breaks. The application can read the secrets of the server.</p>
