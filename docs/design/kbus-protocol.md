@@ -58,6 +58,38 @@ splits the name and the token from the address and connects a
 `kbus.Member(<code>, secret=<token>)`. A member with an unknown name or a
 wrong secret is refused by the dispatcher (`kbus.Rejected`).
 
+## A process that a platform starts
+
+With `spawner="prepared"` the server mints no token and gives no environment.
+The secret of the application's code on the dispatcher is its
+`worker_credential`, which the server reads again every 10 seconds:
+
+- a new value replaces the secret, and the server drops the connection of the
+  member that entered with the old one;
+- without a usable value for 60 seconds, the server deletes the secret and drops
+  the connection.
+
+The platform runs `python -P -m kajenn.remote --wait`. The URL is
+`wss://<code>@<host>:<port>/<path>`, and the secret comes from the file that
+`KAJENN_WORKER_CREDENTIAL_FILE` names. `KAJENN_KBUS_OPTIONS` is optional.
+
+The process repeats the connection and `server.configuration` until it has the
+configuration. One attempt lasts 10 seconds at most. The pause between two
+attempts grows from 1 to 30 seconds. After that:
+
+- when `on_startup` raises, the process calls `server.joined` with
+  `started = false` and ends with code 1;
+- when the connection is lost before `server.joined`, the process enters again
+  for 30 seconds at most, and compares the new configuration with the first one.
+  It ends when they differ. It does not build the application again;
+- when the connection is lost after `server.joined`, the process ends.
+
+The dispatcher gives each connection an identifier. `server.joined`,
+`server.application_failed` and the loss of a connection carry it. A message of
+an old connection does not touch the process that took its place.
+
+See [applications in containers](../guides/containers.md) for the platform side.
+
 ## The environment of the process
 
 The process does not inherit the environment of the server. The server gives:
@@ -189,7 +221,8 @@ call `<code>.forget_credentials` on every joined process, all at once, before
 they answer: `meta = {"credential": <credential>}` drops that credential, an
 empty `meta` drops every cached credential. The process evicts its own cache
 and replies with an empty message. A process the bus cannot reach, or that
-does not reply within 5 seconds, is relaunched: the new process starts with
+does not reply within 5 seconds, is relaunched, or disconnected when a platform
+starts it: the new process starts with
 an empty cache, and the mount answers 503 until it joins. Once the route has
 answered, no new request, served by the server or by an external application,
 accepts the credential; a request already past authentication is not
@@ -328,14 +361,16 @@ At most `max_calls` requests per mount wait for their first message at once; the
 A joined member that disconnects while the server runs is handed back to its
 spawner; a process that exits without being stopped
 (before or after it joined) is handed back too, one relaunch for the two
-signals of one process. In the process, the closed connection to the server
+signals of one process. A process that a platform starts is not relaunched: the
+server counts the loss and waits for the next one. In the process, the closed connection to the server
 ends the process. The relaunches of an application are spaced by a backoff measured from
 the previous start: 1 s, doubling up to 30 s, back to 1 s once the process
 stayed joined 60 s; attempts are not limited, one relaunch is pending per role
 at most, and `stop` cancels it and ends the process at shutdown (killed past
 `shutdown_timeout_seconds`). The token identifies a start: a
 pid does not, because each container has its own. `Spawner` is the interface
-other backends implement; `SubprocessSpawner` is the `"subprocess"` one.
+other backends implement; `SubprocessSpawner` is the `"subprocess"` one, and
+`PreparedSpawner` the `"prepared"` one, which starts nothing.
 
 ## Limits
 

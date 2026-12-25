@@ -243,7 +243,8 @@ it. Each external process connects a `kbus.Member` named after its code, asks
 the server for its configuration, starts its application and then calls
 `server.joined`. That process is `python -m kajenn.remote`: it has no HTTP
 listener, no middleware and no session store, and it hosts one application over
-a `RemoteParent`.
+a `RemoteParent`. With `spawner="prepared"` a platform starts that process, for
+example [in a container](../guides/containers.md).
 
 `KBusMixin` gives the server `kbus_call(path, data)` and `kbus_post(path, data)`:
 the route at `path` is served through the same demux an HTTP request takes,

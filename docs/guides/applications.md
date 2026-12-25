@@ -96,6 +96,9 @@ apps.application(code="shop", mount="shop", app_class="shop_package:Shop",
 `code` and `mount` are then required. Below that element write only
 `parameters`, `request`, `databases` and `plugin_configuration`.
 
+When a platform starts the process, for example in a container, declare
+`spawner="prepared"`. See [applications in containers](containers.md).
+
 The other applications are not in the process: `self.server.applications`
 raises an error there. Send them a command with `self.server.kbus_call`.
 

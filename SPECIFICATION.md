@@ -1009,6 +1009,8 @@ spawner. A `kbus_call` to an in-process application goes straight to
 `serve_kbus_message`: no bus member is attached for in-process applications. `RemoteConnection` and the remote runner
 are retired. D33 and D-SA are untouched.
 
+> Note 2026-12-25: with `spawner="prepared"` a platform starts the process, and the server admits it with the `worker_credential` of the application. Kajenn depends on no platform (kajenn-org/kajenn#198).
+
 ### Ratified 2026-10-08 (the single execution point and authentication on demand)
 
 **#37 closed.** Every face and transport reaches one execution point,

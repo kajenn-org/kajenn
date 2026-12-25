@@ -8,6 +8,7 @@ name: Containers
     paths:
       - 'src/kajenn/**'
       - 'tests/containers/**'
+      - 'tests/kubernetes/config.py'
       - 'Dockerfile'
       - 'pyproject.toml'
       - '.github/workflows/containers.yml'
