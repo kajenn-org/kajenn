@@ -45,6 +45,7 @@ from kajenn.config import AsgiConfigBuilder
 from tests.conftest import start_server
 from tests.core.test_external_application import running
 from tests.storage_support import MemoryAuthStore, add_user, auth_application, issue_token
+from tests.external_site import write_site
 
 from .test_server_authentication import bearer
 
@@ -529,5 +530,5 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 
 def write_recipe(tmp_path: Path) -> str:
     path = tmp_path / "config.py"
-    path.write_text(RECIPE)
+    write_site(path, RECIPE)
     return str(path)

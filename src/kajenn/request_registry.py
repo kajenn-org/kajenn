@@ -45,7 +45,7 @@ from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .server import BaseServer
+    from .application_parent import ApplicationParent
     from .types import Scope
 
 __all__ = ["RegisteredRequest", "RequestRegistry"]
@@ -151,7 +151,7 @@ class RequestRegistry:
     ContextVar; ``in_flight`` counts the live requests; ``snapshot()`` lists them.
     """
 
-    def __init__(self, server: BaseServer) -> None:
+    def __init__(self, server: ApplicationParent) -> None:
         self.server = server
         self._counter = 0
         self._in_flight: dict[int, RegisteredRequest] = {}

@@ -55,12 +55,14 @@ A composition WITHOUT the mixin has NO ``storage`` attribute at all.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from genro_storage import StorageManager
 from genro_toolbox.smartasync import set_sync
 
-__all__ = ["DEFAULT_HOME_MOUNT", "DEFAULT_SITE_MOUNT", "StorageMixin"]
+if TYPE_CHECKING:
+    from genro_storage import StorageManager
+
+__all__ = ["DEFAULT_HOME_MOUNT", "DEFAULT_SITE_MOUNT", "StorageMixin", "build_storage"]
 
 DEFAULT_SITE_MOUNT = {"name": "site", "protocol": "local"}
 """The site's own folder as the configuration declares it: its code, its resources."""
@@ -74,6 +76,24 @@ names, and with no home declared on the folder of ``site:``.
 ``AsgiConfigBuilder.storage_mounts`` writes the same two mounts as recipe lines,
 so this is the one place the two roads agree on.
 """
+
+
+def build_storage(mounts: list[dict[str, Any]] | None, storage_key: str | None) -> StorageManager:
+    """The ``StorageManager`` over the MOUNTS of the ``storage`` section of a configuration.
+
+    No mounts, or an empty list, means the default layout: ``site:`` and
+    ``home:``, both on the deployment directory. A composition that reaches it
+    declared no home, so the two coincide — the rule
+    ``AsgiConfigBuilder.storage_mounts`` applies on the recipe road.
+    """
+    from genro_storage import StorageManager
+
+    anchor = str(Path.cwd())
+    built = StorageManager()
+    built.configure(mounts or [{**DEFAULT_SITE_MOUNT, "base_path": anchor},
+                               {**DEFAULT_HOME_MOUNT, "base_path": anchor}],
+                    storage_key=storage_key)
+    return built
 
 
 class StorageMixin:
@@ -90,35 +110,7 @@ class StorageMixin:
         storage_key: str | None = kwargs.pop("storage_key", None)
         set_sync()
         super().__init__(**kwargs)
-        self._storage = self._build_storage(storage, storage_key)
-
-    def _build_storage(
-        self,
-        storage: list[dict[str, Any]] | None,
-        storage_key: str | None,
-    ) -> StorageManager:
-        """Build the ``StorageManager`` the server owns, from the MOUNTS it was given.
-
-        The mounts come from the ``storage`` section of the configuration — a
-        built manager is not something a configuration can carry, so none is
-        accepted here. An empty list means "the default layout".
-        """
-        mounts = storage or self._default_mounts()
-        built = StorageManager()
-        built.configure(mounts, storage_key=storage_key)
-        return built
-
-    def _default_mounts(self) -> list[dict[str, Any]]:
-        """The default layout: ``site:`` and ``home:``, both on the deployment directory.
-
-        A composition reaching here declared no home, so the two coincide — the
-        rule ``AsgiConfigBuilder.storage_mounts`` applies on the recipe road.
-        """
-        anchor = str(Path.cwd())
-        return [
-            {**DEFAULT_SITE_MOUNT, "base_path": anchor},
-            {**DEFAULT_HOME_MOUNT, "base_path": anchor},
-        ]
+        self._storage = build_storage(storage, storage_key)
 
     @property
     def storage(self) -> StorageManager:

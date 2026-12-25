@@ -7,6 +7,36 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+### Breaking
+
+- An application with `spawner="subprocess"` runs in `python -m kajenn.remote`,
+  not in a second Kajenn server. The process does not execute `config.py`: it
+  receives its configuration from the server. Write the application class in a
+  module that Python can import, not inside `config.py`.
+- That process does not inherit the environment of the server. Name the
+  variables it needs with `application(environment_names=[...])`. The variables
+  that an `EnvResolver` of its configuration reads need no declaration.
+- `self.server.applications` raises an error in that process. Use
+  `self.server.kbus_call`.
+- `Spawner.relaunch` has no `pid` argument. The environment that a spawner
+  receives does not contain `PATH`, `HOME` and the other variables of the
+  machine.
+- `kajenn serve --role`, `AsgiServer(role=...)` and `run_role` are removed.
+
+### Added
+
+- `self.server.send_message` and `self.server.applications_broadcast` work in
+  the process of a remote application.
+- `application(app_class="module:Class")` accepts the class of a remote
+  application as text. The server does not import it.
+- `server.kbus(external_address=...)` gives the address that a process in
+  another container calls.
+
+### Fixed
+
+- A remote application on the site root can call its own routes with
+  `kbus_call` when all its `max_calls` slots are in use. The calls answered 503.
+
 ## [0.10.3] - 2026-12-13
 
 ### Breaking

@@ -27,6 +27,7 @@ import signal
 import pytest
 
 from tests.core.test_external_application import answering, request, running
+from tests.external_site import write_site
 
 RECIPE = '''
 import os
@@ -75,7 +76,7 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 
 def write_recipe(tmp_path, *, local_well_known: str = "{}", local_defaults: str = "{}") -> str:
     path = tmp_path / "config.py"
-    path.write_text(RECIPE.replace("LOCAL_WELL_KNOWN", local_well_known)
+    write_site(path, RECIPE.replace("LOCAL_WELL_KNOWN", local_well_known)
                     .replace("LOCAL_DEFAULTS", local_defaults))
     return str(path)
 

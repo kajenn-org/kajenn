@@ -34,6 +34,7 @@ from prometheus_client import CollectorRegistry, Counter, generate_latest
 from kajenn import AsgiServer, RoutedApplication
 from tests.conftest import call, read_samples, running, start_server, value
 from tests.storage_support import auth_application
+from tests.external_site import write_site
 
 CALLS = "kajenn_mcp_calls_total"
 DURATION_COUNT = "kajenn_mcp_tool_call_duration_seconds_count"
@@ -152,7 +153,7 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 
 async def test_calls_of_a_spawned_application_reach_the_text(tmp_path) -> None:
     config = tmp_path / "config.py"
-    config.write_text(RECIPE)
+    write_site(config, RECIPE)
     async with running(str(config)) as server:
         await drive_calls(server, "shop")
         samples = await read_samples(server)

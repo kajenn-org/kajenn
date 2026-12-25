@@ -44,6 +44,7 @@ from kajenn import AsgiServer, Avatar
 from kajenn.asgi_endpoint import BufferedAsgiEndpoint
 from kajenn.exceptions import KBusCallError
 from kajenn.wsx import WsxEnvelope
+from tests.external_site import write_site
 
 RECIPE = '''
 import asyncio
@@ -135,7 +136,7 @@ def write_recipe(
             .replace("DECLARATION", declaration)
             .replace("STARTUP_DELAY", repr(startup_delay)))
     path = tmp_path / "config.py"
-    path.write_text(text)
+    write_site(path, text)
     return str(path)
 
 
@@ -232,12 +233,12 @@ async def test_the_external_process_reaches_a_route_of_the_server(tmp_path):
         assert await server.kbus_call("/billing/ask_local") == {"pong": 7}
 
 
-async def test_the_external_process_sees_the_whole_configuration(tmp_path):
-    # wf:contract: inside the spawned process self.server.config is the configuration the
-    # wf:contract: server loaded: every application code and the site name are readable.
+async def test_the_external_process_sees_only_its_part_of_the_configuration(tmp_path):
+    # wf:contract: inside the spawned process self.server.config holds the site and the
+    # wf:contract: branch of its own application; the other applications are not there.
     async with running(write_recipe(tmp_path)) as server:
         assert await request(server, "/billing/configuration") == (
-            200, {"codes": ["billing", "local"], "site": "billingsite"})
+            200, {"codes": ["billing"], "site": "billingsite"})
 
 
 async def test_requests_are_answered_only_after_on_startup(tmp_path):
@@ -279,14 +280,15 @@ async def test_a_member_with_the_wrong_token_is_rejected(tmp_path):
 
 
 async def test_the_token_is_not_on_the_command_line(tmp_path):
-    # wf:contract: the spawned process runs `<python> -m kajenn serve <config> --role
-    # wf:contract: application:billing` and nothing more: the URL with name and token
-    # wf:contract: reaches it through its environment, never through its arguments.
-    config = write_recipe(tmp_path)
-    async with running(config) as server:
+    # wf:contract: the spawned process runs `<python> -P -m kajenn.remote` with the folders
+    # wf:contract: it imports from and nothing more: the URL with name and token reaches it
+    # wf:contract: through its environment, never through its arguments.
+    async with running(write_recipe(tmp_path)) as server:
         state = await answering(server)
-        line = command_line(state["pid"])
-    assert line.endswith(f"-m kajenn serve {config} --role application:billing")
+        words = command_line(state["pid"]).partition(" -P -m kajenn.remote ")[2].split()
+    assert set(words[::2]) == {"--path"}
+    assert str(tmp_path.resolve()) in words[1::2]
+    assert all(os.path.isdir(folder) for folder in words[1::2])
 
 
 async def test_shutdown_stops_the_spawned_process(tmp_path):

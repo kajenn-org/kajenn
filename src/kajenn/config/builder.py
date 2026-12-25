@@ -49,11 +49,9 @@ from typing import Any
 
 from genro_bag import BagResolver
 from genro_builders.contrib.config import ConfigBuilder
-from genro_storage import StorageManager
 
-from ..server_app.server_app import ServerApplication
 from ..storage_mixin import DEFAULT_HOME_MOUNT, DEFAULT_SITE_MOUNT
-from .elements import AsgiServerGrammar
+from .elements import AsgiServerGrammar, ClassName
 
 __all__ = ["AsgiConfigBuilder", "BaseConfiguration"]
 
@@ -73,7 +71,7 @@ class AsgiConfigBuilder(ConfigBuilder, AsgiServerGrammar):
     """
 
     def __getattr__(self, name: str) -> Any:
-        """The element handler of ``name``; ``application(code="_server")`` defaults its class.
+        """The element handler of ``name``; ``application`` prepares its ``app_class``.
 
         Without ``app_class`` the ``_server`` envelope means ``ServerApplication``:
         the class is filled in before the grammar validates the call and the
@@ -81,6 +79,9 @@ class AsgiConfigBuilder(ConfigBuilder, AsgiServerGrammar):
         written under it as under an explicit one. The hook lives on the
         dialect because the element handlers are resolved by the builder's
         ``__getattr__``, which precedes ``AsgiServerGrammar`` in the MRO.
+
+        An ``app_class`` written as text becomes a ``ClassName``, which carries
+        the grammar of a class the server does not import.
         """
         handler = super().__getattr__(name)
         if name != "application":
@@ -88,7 +89,11 @@ class AsgiConfigBuilder(ConfigBuilder, AsgiServerGrammar):
 
         def application(destination: Any, *args: Any, **kwargs: Any) -> Any:
             if kwargs.get("code") == "_server":
+                from ..server_app.server_app import ServerApplication
+
                 kwargs.setdefault("app_class", ServerApplication)
+            if isinstance(kwargs.get("app_class"), str):
+                kwargs["app_class"] = ClassName(kwargs["app_class"])
             return handler(destination, *args, **kwargs)
 
         return application
@@ -182,4 +187,6 @@ class BaseConfiguration(AsgiConfigBuilder):
 
     def storage_section(self, cfg: Any) -> None:
         """The ``storage`` section: genro-storage's mount point plus the key material."""
+        from genro_storage import StorageManager
+
         self.storage_mounts(cfg.storage(app=StorageManager, storage_key=self.storage_key))

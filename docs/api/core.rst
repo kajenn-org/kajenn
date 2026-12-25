@@ -6,6 +6,10 @@ The server, the application contract, request/response, and the shared types.
 Server
 ------
 
+.. automodule:: kajenn.application_parent
+   :members:
+   :show-inheritance:
+
 .. automodule:: kajenn.server
    :members:
    :show-inheritance:

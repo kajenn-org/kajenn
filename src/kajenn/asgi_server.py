@@ -44,7 +44,7 @@ Its cooperative ``__init__`` peels the kwargs ``BaseServer`` does not accept —
 ``site_name``/``site_home``/``host``/``port``/``external_url`` — and forwards
 everything else (``applications``, ``session_store``/``session_ttl``,
 ``middleware``/``middleware_registry``, ``plugins``/``plugin_registry``,
-``storage``/``storage_key``, ``role``, ``kbus``) down the D16 chain. The peeled
+``storage``/``storage_key``, ``kbus``) down the D16 chain. The peeled
 ``host``/``port`` become the defaults of ``serve``, so a configured server
 serves on its configured address unless the caller overrides it.
 
@@ -68,12 +68,11 @@ configuration road alike. The configuration only customises it
 (``application(code="_server", ...)``: its well-known words, a subclass). The
 authentication application ``_auth`` is never added: a server that does not
 declare it does not authenticate (``AuthMixin``). An
-application mounted with ``spawner="subprocess"`` runs in its own dedicated
-process, which hosts that application alone and mounts no ``_server``: its
-``/_server/...`` calls go to the parent. The configured databases are
+application mounted with ``spawner="subprocess"`` runs in a process of its own,
+over a ``RemoteParent`` and not over a server (``kajenn.remote``): its
+``/_server/...`` calls come here. The configured databases are
 registered at the end of ``__init__``, over the live server: the server's own
-and those of the applications this process serves — in an application's
-dedicated process, its application's alone.
+and those of the applications it serves.
 """
 
 from __future__ import annotations
@@ -100,7 +99,7 @@ from .config.templates import (
 from .db import DbHandlerBase
 from .middleware import MiddlewareMixin
 from .plugin_mixin import PluginMixin
-from .remote_application import PROXY_OPTIONS, RemoteApplication
+from .remote_application import RemoteApplication
 from .server import BaseServer
 from .server_app.server_app import ServerApplication
 from .server_app.server_sections.applications_section import SERVER_ADMIN_TAG
@@ -149,12 +148,11 @@ class AsgiServer(
     grammar: type = AsgiServerGrammar
 
     def __init__(self, config: ConfigSource | None = None, **kwargs: Any) -> None:
-        role: str | None = kwargs.get("role")
-        if isinstance(config, (str, Path)):
+        if isinstance(config, (str, Path)) and config not in CONFIGURATION_TEMPLATES:
             kwargs["kbus_source"] = str(config)
         self._config = self._build_config(config, kwargs)
-        kwargs = {**self._configured_kwargs(self.config, role), **kwargs}
-        if role is None and not any(app.code == MANAGEMENT_CODE for app in kwargs["applications"]):
+        kwargs = {**self._configured_kwargs(self.config), **kwargs}
+        if not any(app.code == MANAGEMENT_CODE for app in kwargs["applications"]):
             kwargs["applications"] = [*kwargs["applications"], ServerApplication()]
         self._site_name: str | None = kwargs.pop("site_name", None)
         site_home = kwargs.pop("site_home", None)
@@ -166,9 +164,7 @@ class AsgiServer(
         super().__init__(**kwargs)
         self._register_configured_databases(self.config)
         self._removals: dict[str, asyncio.Task[None]] = {}
-        self._failed_removals: set[str] = set()
-        if role is None:
-            self.watch_applications()
+        self.watch_applications()
 
     def watch_applications(self) -> None:
         """Subscribe to the ``applications`` branch of the live configuration.
@@ -261,29 +257,33 @@ class AsgiServer(
         if pathlist:
             return
         code = node.attr.get("code") or node.label
-        if code not in self.applications or code in self._removals:
-            return
-        failed = code in self._failed_removals
-        self._failed_removals.discard(code)
-        task = asyncio.get_running_loop().create_task(
-            self.remove_application(code, failed=failed))
-        self._removals[code] = task
-        task.add_done_callback(lambda _: self._removals.pop(code, None))
+        if code in self.applications:
+            self.begin_removal(code)
+
+    def begin_removal(self, code: str, *, failed: bool = False) -> asyncio.Task[None]:
+        """Start the removal of the application ``code`` in a task of its own.
+
+        Its node, when it has one, leaves the configuration. A removal already
+        in progress is the one returned: the first request says whether the
+        application ``failed``.
+        """
+        removal = self._removals.get(code)
+        if removal is None:
+            removal = self._removals[code] = asyncio.get_running_loop().create_task(
+                self.remove_application(code, failed=failed))
+            removal.add_done_callback(lambda _: self._removals.pop(code, None))
+            if self.application_nodes.get_node(code) is not None:
+                self.application_nodes.pop(code)
+        return removal
 
     async def remove_live(self, code: str, *, failed: bool = False) -> None:
-        """Remove the application ``code`` by taking its node out of the configuration.
+        """Remove the application ``code``, and return when it is gone.
 
-        An application that has no node (built by hand, not from the
-        configuration) is removed directly.
+        A caller that is cancelled leaves the removal in progress.
         """
-        nodes = self.application_nodes
-        if nodes.get_node(code) is None:
-            await self.remove_application(code, failed=failed)
-            return
-        if failed:
-            self._failed_removals.add(code)
-        nodes.pop(code)
-        await self._removals[code]
+        removal = self.begin_removal(code, failed=failed)
+        await asyncio.wait({removal})
+        removal.result()
 
     async def application_failed(self, app: Any) -> None:
         """Send ``remove`` for ``app`` to ``_server`` over the KajennBus, as the application itself."""
@@ -328,9 +328,7 @@ class AsgiServer(
             config = defaults.recipe_class(config)
         return ConfigurationHandler(config, parents=defaults.parents_for(config))
 
-    def _configured_kwargs(
-        self, config: ConfigurationHandler, role: str | None = None
-    ) -> dict[str, Any]:
+    def _configured_kwargs(self, config: ConfigurationHandler) -> dict[str, Any]:
         """The constructor kwargs the configuration declares.
 
         One helper of the read door per section, each mapped to the kwarg the
@@ -339,9 +337,7 @@ class AsgiServer(
         HERE — the recipe named the classes and their kwargs, and a recipe error
         surfaces as a boot error instead of a broken server. There is one road:
         a server composed in code declares CLASSES too, through the shortcut.
-        An application declared with ``spawner`` becomes a ``RemoteApplication``;
-        in the process of ``role`` only the hosted application is built, without
-        the ``PROXY_OPTIONS``.
+        An application declared with ``spawner`` becomes a ``RemoteApplication``.
         """
         kwargs: dict[str, Any] = config.site_kwargs()
         kwargs.update(config.server_kwargs())
@@ -355,11 +351,6 @@ class AsgiServer(
         if storage is not None:
             kwargs["storage"], kwargs["storage_key"] = storage
         entries, default = config.applications()
-        if role is not None:
-            code = role.partition(":")[2]
-            entries = [(app_class, {k: v for k, v in app_kwargs.items() if k not in PROXY_OPTIONS})
-                       for app_class, app_kwargs in entries if app_kwargs.get("code") == code]
-            default = None
         kwargs["applications"] = [
             RemoteApplication(app_class=app_class, **app_kwargs) if "spawner" in app_kwargs
             else app_class(**app_kwargs)
@@ -374,15 +365,17 @@ class AsgiServer(
 
         Each descriptor goes through ``add_database`` with its resolved handler
         class, under its owner rule name. A database owned by an application
-        this process does not serve is skipped: the dedicated process of an
-        application mounted with ``spawner="subprocess"`` mounts the server's
-        databases and its application's only. It runs
+        this server does not serve is skipped (an explicit ``applications=``
+        wins over the configured ones), and so is one owned by an application
+        whose class is text: only its process has the handler class. It runs
         after the cooperative chain because ``add_database`` needs the server,
         not its kwargs.
         """
         for descriptor in config.databases():
             owner = descriptor["owner"]
-            if owner is not None and owner not in self.applications:
+            if owner is not None and (
+                    owner not in self.applications
+                    or isinstance(getattr(self.applications[owner], "app_class", None), str)):
                 continue
             self.add_database(
                 descriptor["name"], descriptor["params"], descriptor["handler_class"]
@@ -404,12 +397,8 @@ class AsgiServer(
         return self._config
 
     def starts_enabled(self, app: Any) -> bool:
-        """Only ``_server`` answers at once; every other application waits for its ``ready``.
-
-        In an application's dedicated process (``kbus_role``) there is no
-        ``_server`` to receive a ``ready``: its applications answer at once.
-        """
-        return self.kbus_role is not None or app.code == MANAGEMENT_CODE
+        """Only ``_server`` answers at once; every other application waits for its ``ready``."""
+        return bool(app.code == MANAGEMENT_CODE)
 
     def is_management(self, app: Any) -> bool:
         """``_server`` is the management application."""

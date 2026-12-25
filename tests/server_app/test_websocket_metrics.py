@@ -34,6 +34,7 @@ from kajenn.wsx import WsxEnvelope
 from tests.conftest import read_samples, running, start_server, value
 from tests.core.test_websocket_raw_seam import EchoSocketApp
 from tests.storage_support import auth_application
+from tests.external_site import write_site
 
 MESSAGES = "kajenn_wsx_messages_total"
 DURATION_COUNT = "kajenn_wsx_message_duration_seconds_count"
@@ -211,7 +212,7 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 
 async def test_messages_to_a_spawned_application_are_counted(tmp_path) -> None:
     config = tmp_path / "config.py"
-    config.write_text(RECIPE)
+    write_site(config, RECIPE)
     async with running(str(config)) as server:
         socket = Socket(server, "/desk/_wsx")
         await socket.open()
@@ -226,7 +227,7 @@ async def test_messages_to_a_spawned_application_are_counted(tmp_path) -> None:
 
 async def test_connections_to_spawned_applications_are_counted(tmp_path) -> None:
     config = tmp_path / "config.py"
-    config.write_text(RECIPE)
+    write_site(config, RECIPE)
     async with running(str(config)) as server:
         socket = Socket(server, "/billing/_wsx")
         await socket.open()

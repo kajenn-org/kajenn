@@ -19,7 +19,7 @@ Private to ``kajenn``: the server reaches it through ``server.process_metrics``.
 ``ProcessMetrics`` is held by the server (``server.process_metrics``, dual
 relationship: ``self.server``) and owns ``prometheus_client`` metric objects
 created with ``registry=None``: they belong to the server instance, never to
-the module-level ``REGISTRY``. Every process has one server, so the same
+the module-level ``REGISTRY``. Every process has one parent of applications, so the same
 families describe the server process and the dedicated process of a
 ``spawner`` application. ``collect()`` writes them in two places:
 ``ServerApplication.prometheus_metrics`` in the server process, and
@@ -57,7 +57,7 @@ from prometheus_client.metrics_core import (
 import kajenn
 
 if TYPE_CHECKING:
-    from .server import BaseServer
+    from .application_parent import ApplicationParent
 
 __all__: list[str] = []
 
@@ -65,7 +65,7 @@ __all__: list[str] = []
 class ProcessMetrics:
     """The process, pool, task, scheduler and startup families of one process."""
 
-    def __init__(self, server: BaseServer) -> None:
+    def __init__(self, server: ApplicationParent) -> None:
         self.server = server
         self._pool_queue = Histogram(
             "kajenn_pool_queue_seconds",

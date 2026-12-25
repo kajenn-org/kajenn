@@ -63,7 +63,7 @@ from typing import TYPE_CHECKING, Iterable
 if TYPE_CHECKING:
     from .application import BaseApplication
     from .db import DbHandlerBase
-    from .server import BaseServer
+    from .application_parent import ApplicationParent
     from .types import Receive, Scope, Send
 
 RUNNING = "running"
@@ -105,11 +105,12 @@ class FatalBootError(Exception):
 class Lifespan:
     """ASGI lifespan handler, held by the server as a dual parent-child."""
 
-    def __init__(self, server: BaseServer) -> None:
+    def __init__(self, server: ApplicationParent) -> None:
         self.server = server
         self._logger = logging.getLogger(__name__)
         self._activations: set[asyncio.Task[None]] = set()
         self._started = False
+        self._failed_startups: set[str] = set()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:  # noqa: ARG002
         """Drive the ASGI lifespan protocol: startup then shutdown, both acked.
@@ -145,7 +146,7 @@ class Lifespan:
         ``server.event_metrics``.
 
         Every application then receives ``plugin_configuration`` through
-        ``applications_broadcast``, before any ``on_startup``: no request is
+        ``hosted_broadcast``, before any ``on_startup``: no request is
         answered on a route before the installation's plugin options are on
         it. A hook that raises is logged and the next application is called.
 
@@ -172,7 +173,7 @@ class Lifespan:
             self._logger.exception("Fatal boot error: the server stays up for management only")
             self.server.event_metrics.record_fatal_boot_error()
             self.server.close_public()
-        await self.server.applications_broadcast(
+        await self.server.hosted_broadcast(
             "plugin_configuration", on_error=self._plugin_configuration_failed)
         try:
             for app in self._apps():
@@ -215,8 +216,13 @@ class Lifespan:
             self._logger.exception("%s.on_startup raised: the application stays disabled",
                                    type(app).__name__)
             return
-        if self.server.applications.get(app.code) is app:
+        if self.server.hosted_applications.get(app.code) is app:
             await self.server.application_ready(app)
+
+    @property
+    def failed_startups(self) -> set[str]:
+        """The codes of the applications whose ``on_startup`` raised in ``startup``."""
+        return self._failed_startups
 
     @property
     def started(self) -> bool:
@@ -247,7 +253,7 @@ class Lifespan:
                 still_in_flight,
                 SHUTDOWN_DRAIN_TIMEOUT_SECONDS,
             )
-        await self.server.applications_broadcast(
+        await self.server.hosted_broadcast(
             "on_shutdown", reverse=True, on_error=self._shutdown_failed)
         await self._close_handlers(self.server.db_handlers.values())
 
@@ -261,10 +267,10 @@ class Lifespan:
 
     def _apps(self) -> list[BaseApplication]:
         """The server's applications, in registration order."""
-        return list(self.server.applications.values())
+        return list(self.server.hosted_applications.values())
 
     async def _run_hook(self, app: BaseApplication) -> None:
-        """Call ``app.on_startup``; a raise is logged, the sequence continues.
+        """Call ``app.on_startup``; a raise is logged and kept, the sequence continues.
 
         ``FatalBootError`` propagates instead — the hook declared the server
         must not start.
@@ -278,6 +284,7 @@ class Lifespan:
         except FatalBootError:
             raise
         except Exception:
+            self._failed_startups.add(app.code)
             self._logger.exception("%s.on_startup raised", type(app).__name__)
 
     def _shutdown_failed(self, code: str, exception: Exception) -> None:
@@ -286,5 +293,5 @@ class Lifespan:
         ``FatalBootError`` is an ordinary error here: nothing may abort the
         shutdown sequence.
         """
-        self._logger.error("%s.on_shutdown raised", type(self.server.applications[code]).__name__,
+        self._logger.error("%s.on_shutdown raised", type(self.server.hosted_applications[code]).__name__,
                            exc_info=exception)

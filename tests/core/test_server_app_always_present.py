@@ -24,7 +24,6 @@ to the parent.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -179,42 +178,6 @@ class TestTheConfigurationRoad:
         # wf:contract: configuration error naming the class.
         with pytest.raises(ValueError, match="Api"):
             AsgiServer(config=WrongClassRecipe)
-
-
-ROLE_RECIPE = '''
-from genro_routes import route
-
-from kajenn import RoutedApplication
-from kajenn.config.templates import CONFIGURATION_TEMPLATES
-
-
-class Billing(RoutedApplication):
-    @route()
-    def total(self, order):
-        return {"total": int(order) * 2}
-
-
-class Recipe(CONFIGURATION_TEMPLATES["default"]):
-    site_name = "billingsite"
-
-    def applications_section(self, cfg):
-        apps = cfg.applications()
-        apps.application(code="billing", app_class=Billing, spawner="subprocess")
-'''
-
-
-class TestTheRoleProcess:
-    def test_an_application_in_its_dedicated_process_mounts_no_server_application(self, tmp_path: Path) -> None:
-        # wf:contract: the dedicated process of an application mounted with spawner="subprocess"
-        # wf:contract: (role=application:<code>) hosts only its application: no _server, so
-        # wf:contract: /_server/... goes to the parent.
-        recipe = tmp_path / "config.py"
-        recipe.write_text(ROLE_RECIPE)
-        child = AsgiServer(config=str(recipe), role="application:billing")
-        assert "_server" not in child.applications
-        assert list(child.applications) == ["billing"]
-        parent = AsgiServer(config=str(recipe))
-        assert "_server" in parent.applications
 
 
 class TestTheMissingRouteCase:

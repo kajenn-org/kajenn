@@ -354,8 +354,8 @@ arguments dict. REST keeps the JSON body whole as `body_data`.
 The answers of `/_auth/authenticate` and `/_auth/avatar` share one cache in
 each process, kept `cache_ttl` seconds. The server reads `cache_ttl` from the
 mounted `_auth` application. The dedicated process of an application with a
-`spawner` does not mount `_auth`: it reads the `cache_ttl` attribute of the
-`_auth` element of its own recipe, and uses 300 seconds when the recipe has
+`spawner` does not mount `_auth`: the server sends it the `cache_ttl` that the
+recipe declares for `_auth`, and it uses 300 seconds when the recipe has
 none. Its questions go to the server process over the bus.
 
 A change of the status, the tags or the groups of a user reaches a live session

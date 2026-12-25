@@ -76,8 +76,39 @@ from typing import Annotated, Any
 from genro_bag import BagResolver
 from genro_builders.builder import Regex, element
 
-from ..application import CODE_PATTERN, DatabaseGrammar
+from ..application import CODE_PATTERN, ApplicationGrammar, DatabaseGrammar
 from ..tasks.mixin import TaskGrammar
+
+
+class UnimportedGrammar(ApplicationGrammar):
+    """The words under an application whose class is written as text.
+
+    The server does not import that class, thus it does not know the words of
+    its own grammar: only those of every application are accepted. A database
+    handler is a class of the application too, and can be text.
+    """
+
+    @element(node_label="databases", sub_tags="database", collection_key="code")
+    def databases(self, handler_class: type | str = None) -> None:
+        """``DatabaseGrammar.databases``, with ``handler_class`` also as text."""
+
+    @element(parent_tags="databases", sub_tags="")
+    def database(
+        self,
+        code: Annotated[str, Regex(CODE_PATTERN)] = None,
+        handler_class: type | str = None,
+        **params: Any,
+    ) -> None:
+        """``DatabaseGrammar.database``, with ``handler_class`` also as text."""
+
+
+class ClassName(str):
+    """The class of an application as text, ``"module:Class"``: the server never imports it.
+
+    ``application(app_class="module:Class")`` stores the text as this type.
+    """
+
+    grammar = UnimportedGrammar
 
 
 class AsgiServerGrammar(TaskGrammar, DatabaseGrammar):
@@ -208,6 +239,7 @@ class AsgiServerGrammar(TaskGrammar, DatabaseGrammar):
         certfile: str | BagResolver = None,
         keyfile: str | BagResolver = None,
         cafile: str | BagResolver = None,
+        external_address: str | BagResolver = None,
         max_frame: int | BagResolver = None,
         max_meta: int | BagResolver = None,
         max_route: int | BagResolver = None,
@@ -226,6 +258,11 @@ class AsgiServerGrammar(TaskGrammar, DatabaseGrammar):
         ``wss://`` needs ``certfile`` and ``keyfile``, the certificate the
         dispatcher presents; the spawned process verifies it with ``cafile``
         when given, with the system's certificate authorities otherwise.
+
+        ``external_address`` is the address that the processes call, in the
+        same form, when it is not the one the dispatcher listens on: a process
+        in another container calls the server by name
+        (``wss://server:9443/kbus``) while ``address`` is ``wss://0.0.0.0:9443/kbus``.
 
         The six limits build the dispatcher's ``kbus.Limits``; an omitted one
         keeps the kbus default: ``max_frame`` (bytes of one payload),
@@ -322,7 +359,7 @@ class AsgiServerGrammar(TaskGrammar, DatabaseGrammar):
     @element(parent_tags="applications", _meta={"subbuilder": "app_class:grammar"})
     def application(
         self,
-        app_class: type,
+        app_class: type | str,
         code: Annotated[str, Regex(CODE_PATTERN)] = None,
         mount: str = None,
         **app_kwargs: Any,
@@ -339,6 +376,11 @@ class AsgiServerGrammar(TaskGrammar, DatabaseGrammar):
         path). Remaining kwargs are the app's own constructor kwargs and stay
         open — the envelope's attributes belong to THIS grammar, only its
         children live in the mounted one.
+
+        ``app_class`` can be text, ``"module:Class"``, for an application with
+        ``spawner`` whose package is not installed with the server. The server
+        does not import it: ``code`` and ``mount`` are then required, and only
+        the elements of ``ApplicationGrammar`` can be written below.
         """
 
     @element(parent_tags="configuration", sub_tags="plugin", collection_key="code")

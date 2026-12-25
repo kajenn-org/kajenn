@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from kajenn import AsgiServer
+from tests.external_site import write_site
 
 from .test_external_application import RECIPE, answering, request, running
 
@@ -91,7 +92,7 @@ def write_streaming_recipe(tmp_path, *, declaration: str = 'spawner="subprocess"
             .replace("app_class=Billing, DECLARATION", f"app_class=Streaming, {declaration}")
             .replace("STARTUP_DELAY", "0.2"))
     path = tmp_path / "config.py"
-    path.write_text(text)
+    write_site(path, text)
     return str(path)
 
 

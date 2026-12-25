@@ -239,8 +239,11 @@ The transport is the [`kbus` library](https://github.com/kajenn-org/kajenn-kbus)
 When a server declares an application with `spawner=`, its lifespan starts a
 `kbus.Dispatcher` on the `server.kbus` address, a unix socket in a private
 directory when none is configured. An in-process member named `server` joins
-it. Each external process connects a `kbus.Member` named after its code and
-then calls `server.joined`.
+it. Each external process connects a `kbus.Member` named after its code, asks
+the server for its configuration, starts its application and then calls
+`server.joined`. That process is `python -m kajenn.remote`: it has no HTTP
+listener, no middleware and no session store, and it hosts one application over
+a `RemoteParent`.
 
 `KBusMixin` gives the server `kbus_call(path, data)` and `kbus_post(path, data)`:
 the route at `path` is served through the same demux an HTTP request takes,
@@ -309,9 +312,8 @@ metrics under `/_server/`. Login, users, groups, tags and tokens are under
 
 It is always present: the server mounts it with code `_server` when the
 configuration names none, and the configuration may only customise it
-(a subclass, its well-known documents). The dedicated process of an application mounted
-with `spawner="subprocess"` mounts none and sends `/_server/` calls to its
-parent.
+(a subclass, its well-known documents). The process of an application mounted
+with `spawner="subprocess"` has none: its `/_server/` calls go to the server.
 
 ## Source map
 
@@ -320,14 +322,14 @@ and file paths are kept here so the explanations above can focus on behaviour.
 
 | Area | Source entry points |
 | --- | --- |
-| Server and dispatch | [AsgiServer](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/asgi_server.py), [BaseServer](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/server.py), [request registry](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/request_registry.py) |
+| Server and dispatch | [AsgiServer](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/asgi_server.py), [BaseServer](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/server.py), [ApplicationParent](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/application_parent.py), [request registry](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/request_registry.py) |
 | HTTP middleware | [Composition](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/middleware/__init__.py), [chain builder](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/middleware/base.py) |
 | Requests and responses | [RoutedApplication](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/routed_application.py), [Request](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/request.py), [Response](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/response.py), [streaming](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/streaming.py) |
 | Lifecycle | [Lifespan](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/lifespan.py), [thread pool](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/pool.py) |
 | Configuration | [Recipe builder](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/config/builder.py), [layering](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/config/default_config.py), [handler](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/config/handler.py), [templates](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/config/templates.py) |
 | Sessions and identity | [Session capability](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/session/mixin.py), [session store](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/session/store.py), [authentication](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/auth/mixin.py), [authentication application](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/auth_app/auth_app.py), [authentication store](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/auth_app/auth_store.py) |
 | WebSocket | [WSX connection](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/wsx.py), [transport](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/websocket.py), [payload](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/wsx_payload.py) |
-| Applications in other processes | [KajennBus](https://github.com/kajenn-org/kajenn-kbus), [KBusMixin](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/kbus_mixin.py), [spawner](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/spawner.py), [HTTP record](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/http_record.py) |
+| Applications in other processes | [KajennBus](https://github.com/kajenn-org/kajenn-kbus), [KBusMixin](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/kbus_mixin.py), [KBusServiceMixin](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/kbus_service.py), [RemoteParent](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/remote/parent.py), [spawner](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/spawner.py), [HTTP record](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/http_record.py) |
 | Tasks | [Capability](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/tasks/mixin.py), [manager and collaborators](https://github.com/kajenn-org/kajenn/tree/main/src/kajenn/tasks) |
 | Applications | [Base contract](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/application.py), [protocol views](https://github.com/kajenn-org/kajenn/tree/main/src/kajenn/applications), [management application](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/server_app/server_app.py) |
 

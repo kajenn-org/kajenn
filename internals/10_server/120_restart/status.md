@@ -36,7 +36,7 @@ its own `finally`, instead of being cancelled when the grace runs out. Any
 other endless source reads the same awaitable and ends the same way. Measured 2026-09-12 on a real
 `kajenn serve` with an SSE stream open: SIGTERM to process exit, 0.36 s.
 
-Claim anchors: [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`Lifespan.shutdown`](../../../src/kajenn/lifespan.py#Lifespan.shutdown), [`shutdown_timeout_seconds`](../../../src/kajenn/server.py#BaseServer.shutdown_timeout_seconds), [`UvicornServer`](../../../src/kajenn/server.py#UvicornServer), [`start_leaving`](../../../src/kajenn/server.py#BaseServer.start_leaving), [`get_until_leaving`](../../../src/kajenn/server.py#BaseServer.get_until_leaving).
+Claim anchors: [`Lifespan`](../../../src/kajenn/lifespan.py#Lifespan), [`Lifespan.shutdown`](../../../src/kajenn/lifespan.py#Lifespan.shutdown), [`shutdown_timeout_seconds`](../../../src/kajenn/server.py#BaseServer.shutdown_timeout_seconds), [`UvicornServer`](../../../src/kajenn/server.py#UvicornServer), [`start_leaving`](../../../src/kajenn/application_parent.py#ApplicationParent.start_leaving), [`get_until_leaving`](../../../src/kajenn/application_parent.py#ApplicationParent.get_until_leaving).
 
 ## The shutdown hook an application saves through
 
@@ -55,7 +55,7 @@ Claim anchors: [`on_shutdown`](../../../src/kajenn/application.py#BaseApplicatio
 ## Relaunch and stop of an external application's process
 
 `SubprocessSpawner` starts the process of each external application as
-`python -m kajenn serve <source> --role application:<code>`.
+`python -P -m kajenn.remote --path <folder>...`.
 
 - `relaunch` starts the process of a role again. `KBusMixin` calls it when a
   joined member disconnects (`_member_lost`) and when a process ends without
@@ -67,7 +67,8 @@ Claim anchors: [`on_shutdown`](../../../src/kajenn/application.py#BaseApplicatio
   starts over when the process stayed joined `RELAUNCH_RESET` (60.0 s).
   Attempts are not limited. A relaunch is never queued twice for one role.
 - Every relaunch carries a new URL with a new token (`_mint_url`); the previous
-  token stops admitting.
+  token stops admitting. The process then asks for the live configuration of
+  that moment.
 - `stop` cancels a pending relaunch, sends SIGTERM, and kills the process past
   `shutdown_timeout`. `KBusMixin` builds every spawner with
   `shutdown_timeout=self.shutdown_timeout_seconds` and stops all external

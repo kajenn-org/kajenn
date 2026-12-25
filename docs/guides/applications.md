@@ -70,12 +70,42 @@ The raw WebSocket seam owns its handshake and Origin/auth checks. Read
 
 To host an application in **another process**, declare it with `spawner=` on
 its own `application` element (`spawner="subprocess"`): the server starts a
-process from the same configuration that serves only that application, and its
+process that serves only that application, and its
 routes stay reachable through `server.kbus_call(path, data)`. The process
+does not execute `config.py`: it receives from the server the configuration of
+its own application. Write the application class in a module that Python can
+import, for example beside `config.py`, not inside it.
+
+The process does not inherit the environment of the server. A value written
+with an `EnvResolver` reaches it without a declaration. Name the other
+variables, for example those a library reads, with `environment_names`:
+
+```python
+apps.application(code="shop", app_class=Shop, spawner="subprocess",
+                 environment_names=["LD_LIBRARY_PATH", "OPENAI_API_KEY"])
+```
+
+When the package of the application is not installed with the server, write the
+class as text. The server does not import it:
+
+```python
+apps.application(code="shop", mount="shop", app_class="shop_package:Shop",
+                 spawner="subprocess")
+```
+
+`code` and `mount` are then required. Below that element write only
+`parameters`, `request`, `databases` and `plugin_configuration`.
+
+The other applications are not in the process: `self.server.applications`
+raises an error there. Send them a command with `self.server.kbus_call`.
+
+The process
 connects back to the server over the kbus library; `server.kbus(address=...)`
 chooses where the server listens — `unix://<path>` or
 `wss://<host>:<port>/<path>` with `certfile`, `keyfile` and optionally
-`cafile`, a private unix socket when omitted; plain `ws://` is refused — and its
+`cafile`, a private unix socket when omitted; plain `ws://` is refused.
+`external_address` is the address that the processes call, when it differs from
+`address`. The
 limits `max_frame`, `max_meta`, `max_route`, `max_pending`, `stream_window` and
 `write_buffer` bound what travels. See [the KajennBus protocol](../design/kbus-protocol.md).
 
@@ -85,8 +115,9 @@ string, headers, channel, identity, the `kajenn.kbus` flag of a bus call, the
 `genro.page_id` and `genro.reply_path` of a WSX message — and the caller gets
 the same status, headers and body. An exception the application raises before
 answering is raised again in the server, whose middleware answers it. The mount
-forwards every request header, the `Authorization` header included, and never
-verifies a credential; the channel the request carries travels with it. The
+forwards every request header, the `Authorization` header included, except the
+session cookie of the server. It drops a `Set-Cookie` with the name of that
+cookie from the answer. It never verifies a credential; the channel the request carries travels with it. The
 process verifies the credential through `/_auth/authenticate` in the server's
 process, reached over the bus. A session lives in the server: the proxy
 forwards its identity, and only when the request carries no `Authorization`

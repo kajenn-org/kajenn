@@ -52,14 +52,17 @@ and `debug`; its children are `session`, `tasks`, `websocket` and `kbus`.
 - **`site`** carries `name` and `home`. `site_kwargs` turns them into the
   `site_name` and `site_home` kwargs; `AsgiServer` wraps `site_home` in a
   `SiteHome`.
-- **`server.kbus`** carries `address`, `certfile`, `keyfile`, `cafile` and six
+- **`server.kbus`** carries `address`, `external_address`, `certfile`, `keyfile`, `cafile` and six
   limits: `max_frame`, `max_meta`, `max_route`, `max_pending`, `stream_window`
   and `write_buffer`. The limits build a `kbus.Limits`. An address that is not
   `unix://` or `wss://`, and a `wss://` address without `certfile` and
   `keyfile`, raise `ValueError`.
 - **`applications`.** An application entry declared with `spawner` becomes a
-  `RemoteApplication`. In an application's dedicated process (the `role`
-  kwarg) only that application is built, without the `PROXY_OPTIONS`.
+  `RemoteApplication`. Its `app_class` can be text, `"module:Class"`: the entry
+  becomes a `ClassName`, with the grammar `UnimportedGrammar`, and the server
+  never imports the class. `code` and `mount` are then required. An application's dedicated process receives the site, a
+  part of the server section, the shared sections and its own branch; it builds
+  that application without the `PROXY_OPTIONS`.
 - **`_server` entry.** `application(code="_server")` without `app_class` gets
   `ServerApplication`. An `app_class` that is not a `ServerApplication`
   subclass raises `ValueError`.

@@ -1,0 +1,52 @@
+name: Containers
+
+# A remote application in a container of its own, with another image than the
+# server. The two images are built from this checkout and never published.
+"on":
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'src/kajenn/**'
+      - 'tests/containers/**'
+      - 'Dockerfile'
+      - 'pyproject.toml'
+      - '.github/workflows/containers.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  two-containers:
+    name: A remote application in its own container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KAJENN_SERVER_IMAGE: kajenn-trial-server
+      KAJENN_APPLICATION_IMAGE: kajenn-trial-application
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build the wheel and install the test tools
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+          pip install ".[dev]"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the two images
+        run: |
+          docker buildx build --load --tag "$KAJENN_SERVER_IMAGE" .
+          docker buildx build --load --tag "$KAJENN_APPLICATION_IMAGE" \
+            --build-context wheels=dist tests/containers/application
+
+      - name: Start the two containers and call the application
+        run: pytest --no-cov -ra tests/containers

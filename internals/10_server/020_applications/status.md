@@ -132,7 +132,7 @@ default strict reading, 422 for an application declaring
 propagates to the error middleware as 500. The `Response.set_error` helper's
 standalone exception table must not be substituted for that dispatch contract.
 
-Claim anchors: [`run_sync`](../../../src/kajenn/server.py#BaseServer.run_sync), [`route_cleanup`](../../../src/kajenn/routed_application.py#RoutedApplication.route_cleanup), [`Response`](../../../src/kajenn/response.py#Response), [`set_error`](../../../src/kajenn/response.py#Response.set_error), [`method_filters`](../../../src/kajenn/routed_application.py#RoutedApplication.method_filters).
+Claim anchors: [`run_sync`](../../../src/kajenn/application_parent.py#ApplicationParent.run_sync), [`route_cleanup`](../../../src/kajenn/routed_application.py#RoutedApplication.route_cleanup), [`Response`](../../../src/kajenn/response.py#Response), [`set_error`](../../../src/kajenn/response.py#Response.set_error), [`method_filters`](../../../src/kajenn/routed_application.py#RoutedApplication.method_filters).
 
 Behavior evidence: [`__call__`](../../../src/kajenn/routed_application.py#RoutedApplication.__call__), [`make_callable`](../../../src/kajenn/routed_application.py#RoutedApplication.make_callable).
 

@@ -874,6 +874,8 @@ decided 2026-07-25.)
 
 > Note 2026-10-14: superseded — the subcommands are `serve`, `configure`, `sites`, `stop`, `remove`; `serve` also takes `--home`, `--debug` and `--role` (src/kajenn/__main__.py:682-729).
 
+> Note 2026-12-25: `--role` is removed; the process of a remote application is `python -m kajenn.remote` (kajenn-org/kajenn#198).
+
 - **`serve <source>` resolves in three steps**: an `application=<target>`
   assignment (quickstart — the class is instantiated with no arguments and
   handed to `AsgiServer(applications=[...])`), an existing `.py` path (handed to
@@ -901,6 +903,8 @@ decided 2026-07-25.)
   `--role`/`--app` have no meaning since D-config removed `Projection`.
 
 > Note 2026-10-14: superseded — `serve --debug` and `serve --role application:<code>` exist (src/kajenn/__main__.py:696-704).
+
+> Note 2026-12-25: `--role` is removed; the process of a remote application is `python -m kajenn.remote` (kajenn-org/kajenn#198).
 
 - **Two derogations from the coding rules, confined to `__main__.py`**: one
   module-level function (`factory`) and state in the environment
