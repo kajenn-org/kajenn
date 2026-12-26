@@ -141,7 +141,7 @@ jobs:
         run: |
           set -o pipefail
           pytest --no-cov -raP --numprocesses 5 tests/gpkube/test_gpkube.py | tee out/tests.txt
-          grep -E '=+ 5 passed in ' out/tests.txt
+          grep -E '=+ 5 passed(, [0-9]+ warnings?)? in ' out/tests.txt
 
       - name: Write the report
         run: |
