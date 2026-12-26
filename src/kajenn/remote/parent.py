@@ -46,14 +46,17 @@ from ..auth.mixin import DEFAULT_CREDENTIAL_CACHE_TTL, AuthMixin
 from ..exceptions import ExternalFailure, HTTPException
 from ..http_record import HttpRecord
 from ..kbus_service import SERVER_MEMBER, KBusServiceMixin
+from ..lifespan import RUNNING
 from ..middleware.errors import ErrorMiddleware
 from ..plugin_mixin import PluginMixin
 from ..remote_application import (
     PROXY_OPTIONS, avatar_from_auth, failure_message, websocket_event, websocket_message,
 )
+from ..response import Response
 from ..site_home import SiteHome
 from ..storage_mixin import build_storage
 from ..tasks import TaskMixin
+from ..websocket import WebSocketRegistry
 from ..wsx_payload import SerializedWsxPayload
 
 if TYPE_CHECKING:
@@ -91,6 +94,7 @@ class RemoteParent(KBusServiceMixin, AuthMixin, PluginMixin, TaskMixin, Applicat
         self.kbus_role = f"application:{code}"
         self._kbus_member = member
         self._storage: StorageManager | None = None
+        self._websockets = WebSocketRegistry()
         self._ready = False
         self._removal: asyncio.Task[None] | None = None
         app_class, app_kwargs = config.application_entry(config.node(f"applications.{code}"))
@@ -112,6 +116,23 @@ class RemoteParent(KBusServiceMixin, AuthMixin, PluginMixin, TaskMixin, Applicat
     def login_settings(self) -> dict[str, str] | None:
         """The public login links at startup, without access to the server's registry."""
         return self.config.login_settings
+
+    @property
+    def websockets(self) -> WebSocketRegistry:
+        """Raw sockets registered by the hosted application in this process only."""
+        return self._websockets
+
+    def refusal(self, app: BaseApplication) -> Response | None:
+        """Local lifecycle check after the primary has admitted the request.
+
+        Public access and administrative enablement belong to the primary.
+        This check can refuse an admitted handshake, never authorize one.
+        """
+        if (app is not self.application or not self._ready or self.state != RUNNING
+                or self._removal is not None or not self.is_enabled(app.code)
+                or app.code in self.lifespan.failed_startups):
+            return Response(content="Service Unavailable", status_code=503, media_type="text/plain")
+        return None
 
     def is_enabled(self, code: str) -> bool:
         """Whether ``code`` is the application of this process, not removed."""

@@ -296,6 +296,14 @@ opens one stream with `meta = {"format": "websocket", "path"}` and a websocket
 scope record as payload (`HttpRecord.encode_websocket`). Without it, the socket
 goes through WSX as for any application.
 
+For raw sockets the application owns registration. It can call
+`server.websockets.register(socket)` and unregister in a `finally` block.
+This registry is local to the worker. The primary keeps its own WSX registry.
+The primary checks the mount before forwarding. In a worker,
+`server.refusal(app)` checks only local readiness, startup failure, removal
+and shutdown for the hosted instance. It cannot grant access, check credentials
+or report a subsequent administrative change in the primary.
+
 Every ASGI websocket event crosses the stream as one message, in both
 directions, starting with the client's `websocket.connect`:
 

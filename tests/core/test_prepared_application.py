@@ -569,3 +569,27 @@ class WithDialog(AuthApplicationBase):
             answer = await ask(server, f"/{code}/login_ui")
             assert answer.status == 200
             assert answer.json == {"settings": expected}
+
+
+async def test_local_refusal_follows_worker_lifecycle(platform):
+    from kajenn.config.transport import load_configuration
+    from kajenn.lifespan import STOPPING
+    from kajenn.remote.parent import RemoteParent
+
+    async with running(platform.config(), wait=False) as server:
+        config = load_configuration(dump_configuration(server.config, "shop"))
+        worker = RemoteParent(config, "shop", None)
+        app = worker.application
+        assert worker.refusal(app).status_code == 503
+        worker._ready = True
+        assert worker.refusal(app) is None
+        assert worker.refusal(server.applications["shop"]).status_code == 503
+        worker.lifespan.failed_startups.add("shop")
+        assert worker.refusal(app).status_code == 503
+        worker.lifespan.failed_startups.clear()
+        worker.state = STOPPING
+        assert worker.refusal(app).status_code == 503
+        retiring = RemoteParent(config, "shop", None)
+        retiring._ready = True
+        await retiring._remove()
+        assert retiring.refusal(retiring.application).status_code == 503

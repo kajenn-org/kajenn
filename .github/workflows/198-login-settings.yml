@@ -7,7 +7,7 @@ permissions:
 jobs:
   remote:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -46,5 +46,9 @@ jobs:
           PY
       - name: Check remote applications and authentication
         run: |
-          ruff check src/kajenn/{server,kbus_mixin,remote/parent,config/transport}.py tests/core/test_{configuration_transport,prepared_application}.py
-          python -m pytest -o addopts="" -q --tb=short tests/
+          ruff check src/kajenn/{server,kbus_mixin,remote/parent,config/transport}.py tests/core/test_{configuration_transport,prepared_application,external_application_websocket}.py
+          python -m pytest -o addopts="" -q --tb=short tests/core/test_{configuration_transport,prepared_application,external_application_websocket,revocation_across_processes,remote_process}.py
+      - name: Run remaining tests
+        if: success() || failure()
+        run: |
+          python -m pytest -o addopts="" -q --tb=short tests/ --ignore=tests/core/test_{configuration_transport,prepared_application,external_application_websocket,revocation_across_processes,remote_process}.py
