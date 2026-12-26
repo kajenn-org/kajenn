@@ -40,7 +40,10 @@ Inside a task folder::
 A ``batch_id`` is terminal (§5.7): it never resumes or relaunches itself, and a
 relaunch is a NEW id. There are no locks: safety is structural — one single
 writer per state directory (sender on pending, one worker per active
-subfolder), and a claim is an atomic rename.
+subfolder). A move is NOT atomic: ``StorageNode.move_to`` copies the folder and
+then deletes the source, so for a moment a task is in two folders. A reader looks
+at the folders in the order a task crosses them: the source is complete until the
+copy is, so the first file found is a whole one (``_read_file``).
 
 The spool is the shared object the sender, the manager and the worker all use,
 each with the methods that concern it. Storage is synchronous by construction:
@@ -51,6 +54,8 @@ from __future__ import annotations
 
 import json
 import pickle
+import time
+from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -72,6 +77,9 @@ PARAMS_FILE = "params.pkl"
 PROGRESS_FILE = "progress.json"
 CANCEL_FILE = "cancel"
 RESULT_FILE = "result"
+
+READ_ATTEMPTS = 20              # reads of a file its writer is still writing
+READ_RETRY_SECONDS = 0.005      # pause between two of them
 
 
 def _now() -> float:
@@ -141,48 +149,79 @@ class TaskSpool:
     # -- I/O helpers --
 
     def _read_json(self, node: StorageNode) -> dict[str, Any] | None:
-        if not node.exists():
+        try:
+            return json.loads(node.read_text())
+        except FileNotFoundError:       # absent, or moved away meanwhile
             return None
-        return json.loads(node.read_text())
 
     def _write_json(self, node: StorageNode, data: dict[str, Any]) -> None:
         node.write_text(json.dumps(data, indent=2))
 
-    def _find_folder(self, task_id: str) -> StorageNode | None:
-        """Locate a task's folder in whatever state it sits (or None)."""
-        for status in (PENDING, TERMINATED, ABORTED):
-            node = self._task_node(status, task_id)
-            if node.exists():
-                return node
+    def _candidate_folders(self, task_id: str) -> Iterator[StorageNode]:
+        """The folders ``task_id`` can sit in, in the order a task crosses them.
+
+        The order is what keeps a reader from missing a task that moves while it
+        looks: a folder the task has left is never looked at again.
+        """
+        yield self._task_node(PENDING, task_id)
         active_root = self._state_dir(ACTIVE)
         if active_root.is_dir():
             for worker_dir in active_root.children():
-                candidate = worker_dir.child(task_id)
-                if candidate.exists():
-                    return candidate
+                yield worker_dir.child(task_id)
+        yield self._task_node(TERMINATED, task_id)
+        yield self._task_node(ABORTED, task_id)
+
+    def _find_folder(self, task_id: str) -> StorageNode | None:
+        """Locate a task's folder in whatever state it sits (or None)."""
+        for folder in self._candidate_folders(task_id):
+            if folder.exists():
+                return folder
         return None
+
+    def _read_file(self, task_id: str, name: str, decode: Callable[[bytes], Any]) -> Any:
+        """The decoded file ``name`` of ``task_id``, or None when no folder has it.
+
+        Safe while the task moves. A file read while its writer is still writing
+        it does not decode: it is read again, up to ``READ_ATTEMPTS`` times, then
+        the decoding error is raised (the file is corrupt).
+        """
+        attempt = 1
+        while True:
+            try:
+                for folder in self._candidate_folders(task_id):
+                    try:
+                        data = folder.child(name).read_bytes()
+                    except FileNotFoundError:
+                        continue
+                    return decode(data)
+                return None
+            except (ValueError, EOFError, pickle.UnpicklingError):
+                if attempt == READ_ATTEMPTS:
+                    raise
+                attempt += 1
+                time.sleep(READ_RETRY_SECONDS)
 
     # -- creation (used by the SENDER: an app handler, or the scheduler) --
 
     def create(self, descriptor: dict[str, Any], params: dict[str, Any]) -> str:
         """Create a task folder under ``pending/`` with its descriptor and params.
 
-        Writes ``descriptor.json`` and the pickled ``params.pkl``. Returns the
-        ``task_id``. This is a plain storage fact done by whoever launches the
+        Writes the pickled ``params.pkl``, then ``descriptor.json``: the manager
+        claims a folder as soon as it has a descriptor. Returns the ``task_id``. This is a plain storage fact done by whoever launches the
         batch; the manager only ever MOVES the folder afterwards.
         """
         task_id = descriptor["task_id"]
         folder = self._task_node(PENDING, task_id)
-        self._write_json(folder.child(DESCRIPTOR_FILE), descriptor)
         folder.child(PARAMS_FILE).write_bytes(pickle.dumps(params))
+        self._write_json(folder.child(DESCRIPTOR_FILE), descriptor)
         return task_id
 
     def read_params(self, task_id: str) -> dict[str, Any]:
         """Unpickle a task's params (the worker reads them to run the task)."""
-        folder = self._find_folder(task_id)
-        if folder is None:
+        params: dict[str, Any] | None = self._read_file(task_id, PARAMS_FILE, pickle.loads)
+        if params is None:
             raise LookupError(f"task not found: {task_id}")
-        return pickle.loads(folder.child(PARAMS_FILE).read_bytes())
+        return params
 
     # -- discovery (the manager polls pending; a worker polls its own active) --
 
@@ -211,7 +250,7 @@ class TaskSpool:
         """Move ``pending/<id>`` -> ``active/<worker_id>/<id>`` (the manager's act).
 
         Stamps ``status=active``, ``worker_id`` and ``started_ts`` on the
-        descriptor, then moves the folder. The move is atomic on the mount.
+        descriptor, then moves the folder.
 
         Raises:
             LookupError: if the task is not in ``pending``.
@@ -257,10 +296,8 @@ class TaskSpool:
 
     def read_progress(self, task_id: str) -> dict[str, Any] | None:
         """Read a task's latest progress snapshot, or None (monitor / SSE baseline)."""
-        folder = self._find_folder(task_id)
-        if folder is None:
-            return None
-        return self._read_json(folder.child(PROGRESS_FILE))
+        progress: dict[str, Any] | None = self._read_file(task_id, PROGRESS_FILE, json.loads)
+        return progress
 
     def request_cancel(self, task_id: str) -> None:
         """Drop the ``cancel`` marker in the task folder (the user's stop request)."""
@@ -281,22 +318,18 @@ class TaskSpool:
 
     def read_result(self, task_id: str) -> Any:
         """Unpickle a task's result, or None if not written yet."""
-        folder = self._find_folder(task_id)
-        if folder is None:
-            return None
-        node = folder.child(RESULT_FILE)
-        if not node.exists():
-            return None
-        return pickle.loads(node.read_bytes())
+        return self._read_file(task_id, RESULT_FILE, pickle.loads)
 
     # -- queries (the page and the monitor) --
 
     def get(self, task_id: str) -> dict[str, Any] | None:
-        """The descriptor of ``task_id`` in whatever state it sits, or None."""
-        folder = self._find_folder(task_id)
-        if folder is None:
-            return None
-        return self._read_json(folder.child(DESCRIPTOR_FILE))
+        """The descriptor of ``task_id`` in whatever state it sits, or None.
+
+        None means that the task does not exist: a created task is found at any
+        moment, also while it moves between two states.
+        """
+        descriptor: dict[str, Any] | None = self._read_file(task_id, DESCRIPTOR_FILE, json.loads)
+        return descriptor
 
     def list_by_owner(self, owner: str) -> list[dict[str, Any]]:
         """Every task of ``owner`` across ALL states (pending/active/terminated/aborted).

@@ -40,6 +40,7 @@ does, so both processes answer the same URLs.
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -488,20 +489,30 @@ class RemoteApplication(BaseApplication):
         cross it until the client disconnects, then this direction closes. The
         application's events reach the client until the process closes its
         direction. A process that has not joined, dies or fails closes the
-        client's socket with code 1011.
+        client's socket with code 1011. A client event over the frame limit of
+        the KajennBus ends the bridge: the client's socket closes with code
+        1009 and the application receives ``websocket.disconnect``.
         """
         record = HttpRecord().encode_websocket(
             {**scope,
              "headers": self._without_session_cookie(scope["headers"])})
         client_open = True
         application_closed = False
+        failure_code = 1011
 
         async def to_application(stream) -> None:
-            nonlocal client_open
+            nonlocal client_open, failure_code
             while True:
                 event = await receive()
                 try:
                     await stream.send(websocket_message(event))
+                except kbus.FrameTooLarge as too_large:
+                    logging.getLogger(__name__).warning(
+                        "websocket %s closed: a client message does not cross the KajennBus: %s",
+                        scope["path"], too_large)
+                    failure_code = 1009
+                    await stream.refuse(too_large)
+                    return
                 except kbus.Error:
                     return
                 if event["type"] == "websocket.disconnect":
@@ -534,7 +545,7 @@ class RemoteApplication(BaseApplication):
                 await cancel_and_wait(forwarding)
         except kbus.Error:
             if client_open and not application_closed:
-                await send({"type": "websocket.close", "code": 1011})
+                await send({"type": "websocket.close", "code": failure_code})
 
     async def _trusted_avatar(self, scope) -> Any:
         """The identity this process vouches for, or ``None``.

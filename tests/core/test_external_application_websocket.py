@@ -67,9 +67,12 @@ class Sockets(Billing):
 '''
 
 
-def write_socket_recipe(tmp_path, *, declaration: str = 'spawner="subprocess"') -> str:
+def write_socket_recipe(tmp_path, *, declaration: str = 'spawner="subprocess"',
+                        kbus_options: str = "") -> str:
+    section = (f"\n    def server_section(self, cfg):\n        cfg.server().kbus({kbus_options})\n\n"
+               if kbus_options else "")
     text = (RECIPE.replace("\nclass Local(", SOCKETS + "\nclass Local(")
-            .replace("SERVER_SECTION", "")
+            .replace("SERVER_SECTION", section)
             .replace("app_class=Billing, DECLARATION", f"app_class=Sockets, {declaration}")
             .replace("STARTUP_DELAY", "0.2"))
     path = tmp_path / "config.py"
@@ -172,6 +175,23 @@ async def test_a_process_dying_mid_session_closes_the_socket(tmp_path):
         await asyncio.wait_for(socket.task, 10)
         assert (closing["type"], closing["code"]) == ("websocket.close", 1011)
         await answering(server, other_than=pid)
+        assert await request(server, "/billing/total", query=b"order=3") == (200, {"total": 6})
+
+
+async def test_a_client_message_over_the_frame_limit_closes_the_socket(tmp_path):
+    # wf:contract: a client message over the max_frame of the kbus closes the client's
+    # wf:contract: socket with code 1009, the spawned application receives
+    # wf:contract: websocket.disconnect, and the process keeps serving (#179).
+    marker = tmp_path / "marker"
+    config = write_socket_recipe(tmp_path, kbus_options="max_frame=65536")
+    async with running(config) as server:
+        socket = Socket(server, "/billing/socket", f"marker={marker}".encode())
+        await socket.open()
+        await socket.say(data=b"x" * 70000)
+        closing = await socket.next()
+        await asyncio.wait_for(socket.task, 10)
+        assert (closing["type"], closing["code"]) == ("websocket.close", 1009)
+        assert await wait_for_file(marker) == "1006"
         assert await request(server, "/billing/total", query=b"order=3") == (200, {"total": 6})
 
 

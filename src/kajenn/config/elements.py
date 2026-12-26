@@ -287,8 +287,10 @@ class AsgiServerGrammar(TaskGrammar, DatabaseGrammar):
         ``store_class`` names the backend CLASS — the server instantiates it with
         the remaining attributes (``store_class(**params)``), so a deployment
         that keeps sessions elsewhere declares the class here instead of handing
-        the server a built object. Omitted, the composition's own
-        ``MemorySessionStore`` applies.
+        the server a built object. ``ttl`` reaches the class as its
+        ``default_ttl`` parameter, so a class that does not take it fails at
+        boot when ``ttl`` is declared; ``ttl`` and ``default_ttl`` together are
+        refused. Omitted, the composition's own ``MemorySessionStore`` applies.
 
         ``save_path`` is the pickle file the sessions are written to at shutdown
         and read back from at startup — the development survival line. Unset,

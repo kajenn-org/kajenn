@@ -302,7 +302,9 @@ bound to the stream. The client's `websocket.disconnect` crosses, then the
 mount closes its direction; the application returning closes the process's
 direction. A stream that ends or fails makes the application's `receive`
 return `websocket.disconnect` with code 1006. A process that has not joined,
-dies or aborts the stream closes the client's socket with code 1011.
+dies or aborts the stream closes the client's socket with code 1011. A client
+event over `max_frame` makes the mount end the stream: the client's socket
+closes with code 1009.
 
 ## Serving a message: `serve_kbus_message`
 

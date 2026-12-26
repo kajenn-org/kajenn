@@ -51,6 +51,18 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 - A remote application on the site root can call its own routes with
   `kbus_call` when all its `max_calls` slots are in use. The calls answered 503.
+- A WebSocket message of a client over the kbus `max_frame`, sent to an
+  application with a `spawner`, closes the client's socket with code 1009 and
+  gives the application `websocket.disconnect`. Before, the socket stayed open
+  and its later messages were lost (#179).
+- The task spool finds a created task at any moment: `get`, `read_params`,
+  `read_progress` and `read_result` no longer answer `None` or raise while the
+  task moves between two states or its file is being written (#127).
+- `session(ttl=..., store_class=...)` gives `ttl` to the store as `default_ttl`.
+  Before, `ttl` was ignored. A store class that does not take `default_ttl` now
+  fails at boot when `ttl` is declared (#175).
+- `EventHub.publish`, and so `server.tasks.publish_progress`, wakes the
+  subscribers when it is called from a sync handler (#177).
 
 ## [0.10.3] - 2026-12-13
 
