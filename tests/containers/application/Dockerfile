@@ -1,8 +1,8 @@
-# The image of the application container of the trial: another Python than the
+# The image of the application container of the trial: a separate process from the
 # server image, the same kajenn wheel, and a package the server does not have.
 #
 #   docker build --build-context wheels=dist tests/containers/application
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 COPY --from=wheels *.whl /tmp/wheels/
 RUN pip install --no-cache-dir /tmp/wheels/*.whl \

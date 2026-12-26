@@ -11,7 +11,7 @@ jobs:
     name: Build distribution
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       # Before PyPI: a tag without its CHANGELOG.md section stops here.
       - name: Extract the changelog section of the tag
@@ -25,29 +25,44 @@ jobs:
       # Outside the checkout, so the sdist does not pick it up.
       - name: Upload the release notes
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: release-notes
           path: ${{ runner.temp }}/release-notes.md
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.15'
+          check-latest: true
 
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install build
+          pip install build twine
 
       - name: Build package
-        run: python -m build
+        run: |
+          python -m build
+          python -m twine check dist/*
+          sha256sum dist/*
+          du -sh dist
+      - name: Test the distribution before publishing
+        run: |
+          wheel=$(realpath dist/*.whl)
+          python -m pip install "${wheel}[test]"
+          python -m pip check
+          python -m pip list
+          python -c 'from importlib.metadata import version; import os; assert "v"+version("kajenn")==os.environ["GITHUB_REF_NAME"] or os.environ["GITHUB_REF_TYPE"]!="tag"'
+          python -m pytest --no-cov -q tests/core/test_{remote_socket_identity,prepared_application,external_application_websocket,spa_application,configuration_transport}.py
+          df -h .
 
       - name: Upload distribution artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: python-package-distributions
           path: dist/
+          retention-days: 5
 
   publish-to-pypi:
     name: Publish to PyPI
@@ -62,13 +77,13 @@ jobs:
 
     steps:
       - name: Download distribution artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8.0.2
         with:
           name: python-package-distributions
           path: dist/
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   github-release:
     name: Create GitHub Release
@@ -79,16 +94,16 @@ jobs:
       contents: write  # REQUIRED to create releases
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Download distribution artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8.0.2
         with:
           name: python-package-distributions
           path: dist/
 
       - name: Download the release notes
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8.0.2
         with:
           name: release-notes
 
@@ -112,33 +127,36 @@ jobs:
       packages: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       # The wheel published to PyPI: the image holds exactly that release.
       - name: Download distribution artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8.0.2
         with:
           name: python-package-distributions
           path: dist/
 
-      - name: Version of the tag
-        id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4.4.1
 
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
+      - name: Verify the release image built from the published wheel
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          docker buildx build --load --platform linux/amd64 --provenance=false -t "$IMAGE:${GITHUB_REF_NAME#v}" .
+          docker run --rm --entrypoint python "$IMAGE:${GITHUB_REF_NAME#v}" -m pip check
+          docker run --rm --entrypoint python "$IMAGE:${GITHUB_REF_NAME#v}" -c 'import kajenn, sys; assert kajenn.__version__ == sys.argv[1]; print(sys.version, kajenn.__version__)' "${GITHUB_REF_NAME#v}"
+          docker image inspect --format '{{.Id}} {{.Size}}' "$IMAGE:${GITHUB_REF_NAME#v}"
+          df -h .
+      - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
-            ghcr.io/${{ github.repository }}:latest
-          platforms: linux/amd64
-          provenance: false
+      - name: Push the tested image
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          docker push "$IMAGE:${GITHUB_REF_NAME#v}"
+          docker tag "$IMAGE:${GITHUB_REF_NAME#v}" "$IMAGE:latest"
+          docker push "$IMAGE:latest"

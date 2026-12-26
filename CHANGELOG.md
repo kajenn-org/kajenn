@@ -7,6 +7,8 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
 ### Breaking
 
 - Upgrade remote workers and the primary together to Kajenn remote protocol 2.
@@ -52,7 +54,7 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 - An application that the administrator disabled stays disabled when its process
   starts again. Only `enable` opens it.
 - `/_server/applications/remove` also answers `"until": "server_restart"`.
-- Kajenn requires kajenn-kbus 0.2.0 or later.
+- Kajenn requires kajenn-kbus 0.2.1 or later.
 
 ### Fixed
 
