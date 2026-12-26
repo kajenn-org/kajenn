@@ -27,7 +27,7 @@ The payload holds:
   ``tasks``. The other children (``session``, ``websocket``, ``kbus``) stay in
   the server;
 - ``applications.<code>`` alone, without ``applications.default``;
-- the ``cache_ttl`` of ``_auth``, apart from the tree.
+- the ``cache_ttl`` of ``_auth`` and optional public login URLs, apart from the tree.
 
 The ``worker_credential`` of the application stays in the server, also when it is
 a resolver: no path and no name of a variable leaves.
@@ -95,14 +95,29 @@ AS_TEXT: dict[type, tuple[Callable[[Any], str], Callable[[str], Any]]] = {
 READERS = {kind.__name__: read for kind, (_, read) in AS_TEXT.items()}
 
 
-def dump_configuration(config: ConfigurationHandler, code: str) -> bytes:
+def dump_configuration(config: ConfigurationHandler, code: str, *,
+                       login_settings: dict[str, str] | None = None) -> bytes:
     """The part of ``config`` that the application ``code`` may read, as bytes.
 
     Reads the live tree: an application added to a running server is there, a
     recipe on the disk is not read again. An unknown ``code``, and a value that
     cannot travel, are a ``ConfigError``.
     """
-    return json.dumps(_Encoder().configuration(config, code)).encode()
+    payload = _Encoder().configuration(config, code)
+    if login_settings is not None:
+        payload["login_settings"] = _login_urls(login_settings)
+    return json.dumps(payload).encode()
+
+
+def _login_urls(settings: dict[str, str]) -> dict[str, str]:
+    """Only public links may cross the process boundary."""
+    urls = {}
+    for key in ("dialogUrl", "logoutUrl"):
+        value = settings.get(key)
+        if not isinstance(value, str):
+            raise ConfigError(f"login_settings.{key} must be a string")
+        urls[key] = value
+    return urls
 
 
 def variable_names(config: ConfigurationHandler, code: str) -> set[str]:
@@ -120,7 +135,8 @@ def load_configuration(payload: bytes) -> ReceivedConfiguration:
     """The handler over the configuration that ``dump_configuration`` wrote."""
     received = json.loads(payload)
     return ReceivedConfiguration(
-        received["sections"], _decode(received["credential_cache_ttl"]))
+        received["sections"], _decode(received["credential_cache_ttl"]),
+        received.get("login_settings"))
 
 
 class ReceivedConfiguration(ConfigurationHandler):
@@ -133,11 +149,18 @@ class ReceivedConfiguration(ConfigurationHandler):
     the storage library, and an application that uses no storage does not load it.
     """
 
-    def __init__(self, sections: list[dict[str, Any]], credential_cache_ttl: Any) -> None:
+    def __init__(self, sections: list[dict[str, Any]], credential_cache_ttl: Any,
+                 login_settings: dict[str, str] | None = None) -> None:
+        self._login_settings = None if login_settings is None else _login_urls(login_settings)
         self.credential_cache_ttl = credential_cache_ttl
         self._storage = next((item for item in sections if item["tag"] == "storage"), None)
         recipe = ReceivedRecipe([item for item in sections if item is not self._storage])
         super().__init__(recipe)
+
+    @property
+    def login_settings(self) -> dict[str, str] | None:
+        """A fresh copy of the public URLs supplied at bootstrap, if any."""
+        return None if self._login_settings is None else self._login_settings.copy()
 
     def __call__(self, path: str, *args: Any, **kwargs: Any) -> Any:
         self._write_storage_for(path)

@@ -9,6 +9,13 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ### Breaking
 
+- Upgrade remote workers and the primary together to Kajenn remote protocol 2.
+  Raw WebSocket handlers no longer receive Authorization in the worker.
+  Resolve each classic WebSocket call with
+  `await self.server.socket_identity(self, scope)`. SPA visits remain separate.
+  Remote applications can read public `server.login_settings`, register their
+  own raw sockets in `server.websockets` and check local `server.refusal(self)`.
+
 - An application with `spawner="subprocess"` runs in `python -m kajenn.remote`,
   not in a second Kajenn server. The process does not execute `config.py`: it
   receives its configuration from the server. Write the application class in a
