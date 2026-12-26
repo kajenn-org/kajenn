@@ -47,4 +47,4 @@ jobs:
       - name: Check remote applications and authentication
         run: |
           ruff check src/kajenn/{server,kbus_mixin,remote/parent,config/transport}.py tests/core/test_{configuration_transport,prepared_application}.py
-          python -m pytest -o addopts="" -q --tb=short tests/core/test_{configuration_transport,prepared_application,revocation_across_processes,remote_process}.py
+          python -m pytest -o addopts="" -q --tb=short tests/
