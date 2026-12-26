@@ -13,6 +13,7 @@ containers
 requests
 sessions
 authentication
+auth-ui
 storage
 databases
 management
@@ -37,6 +38,7 @@ configuration
 
 - [Sessions](sessions.md): cookies and state across requests.
 - [Authentication](authentication.md): credentials, identities and route permissions.
+- [Authentication pages](auth-ui.md): login page, administration page and sign in with Google.
 
 ## Use resources and manage the server
 

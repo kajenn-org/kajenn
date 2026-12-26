@@ -491,90 +491,10 @@ password in the log opens `AUTH_ADMIN` to whoever reads the log.
 
 ## The administration pages
 
-`kajenn.auth_app.ui.GramlotAuthApplication` is `AuthApplicationBase` with two
-Gramlot pages under `/_auth/ui`. Kajenn 0.10.2 ships before the Gramlot 0.6
-packages. The optional UI requires both `gramlot` and `gramlot-py-server`
-0.6.0 or later. Once both are available on PyPI, install the extra with
-
-```bash
-pip install "kajenn[auth-ui]"
-```
-
-The core of Kajenn does not import Gramlot. Only `kajenn.auth_app.ui` needs it.
-
-Declare the application with the code `_auth`:
-
-```python
-apps.application(code="_auth", app_class=GramlotAuthApplication)
-```
-
-The pages:
-
-- `/_auth/ui/login` — public. It asks for the user name and the password.
-  When they are valid and the user has more than one group, it asks for the
-  group. Cancel leaves the session anonymous. A `next` query parameter with a
-  local path is the page to open after the login.
-- `/_auth/ui/` — needs `AUTH_ADMIN`. It has four tabs: users, groups, tags and
-  API tokens. Each tab has a searchable list. A double click on a row opens
-  the form of the record in a dialog; New opens an empty form. A save that
-  succeeds closes the dialog. After the issue of a token the dialog stays open
-  and shows the key.
-  The pages call the management routes, so their rules and their credential
-  cache invalidation apply. A new API key is shown once, after the issue.
-
-The records stay in the `AuthStore` of `_auth`: the file store by default, or
-the class of the `store` option.
-
-The login page has optional parts. Each one is absent when its option is not set:
-
-- `login_icon` — the URL of an image above the form.
-- `forgot_password_url` — the URL of a "Forgot password?" link.
-- `register_url` — the URL of a "Register" link.
-
-```python
-apps.application(code="_auth", app_class=GramlotAuthApplication,
-                 login_icon="/static/brand.svg", register_url="/join")
-```
-
-Each OIDC provider of `_auth` adds a button to the form. The provider page
-opens in the whole window, then the login returns to the page that asked for it.
-Kajenn does not supply the pages of the two links.
-
-### The first administrator
-
-1. Start the site with an empty store.
-2. Read the password of `_temporary_admin` in the server log.
-3. Open `/_auth/ui/` and sign in as `_temporary_admin`.
-4. Create a user with status `confirmed`, a password and `AUTH_ADMIN` (as a
-   personal tag or through a group).
-
-The page refuses an administrator without a password or with another status:
-nobody could sign in after the removal of `_temporary_admin`. The save removes
-`_temporary_admin`, so its session ends and the page shows the login again.
-
-### The login dialog of a protected Gramlot page
-
-With `GramlotAuthApplication` at `_auth`, every Gramlot application of the
-server (`gramlot_py_server.kajenn.Application`) adds a server adapter to its
-pages. The adapter changes the browser behaviour of a page whose `main` call
-fails:
-
-- `not_authenticated` — the page build stops and the adapter opens
-  `/_auth/ui/login` in a dialog over the page. After the login, the adapter
-  sends the `main` call again and the build continues, without a new load of
-  the page. Cancel closes the dialog and shows a Sign in command.
-- `not_authorized` — the adapter shows "Access denied" and a Sign out command.
-
-The adapter does not change other calls. An endpoint or a source answers its
-error envelope (`not_authenticated`, `not_authorized`) as before, never HTML.
-The adapter repeats only the `main` call: a refused write stays refused.
-
-The rule of a page is `Page.pageAuthTags()`; an `@endpoint(auth=...)` or a
-`@source(auth=...)` rule replaces it for that method. The rules read the tags
-of the avatar: the personal tags and the tags of the active group only.
-
-A WebSocket channel of a page reads the session at each call. A logout, a
-deleted user or a changed tag applies to the next call on an open socket.
+`kajenn.auth_app.ui.GramlotAuthApplication` adds browser pages to `_auth`: a
+login page at `/_auth/ui/login` and an administration page at `/_auth/ui/`.
+It also gives the login dialog of protected Gramlot pages. See
+[Authentication pages](auth-ui.md).
 
 ## OIDC
 

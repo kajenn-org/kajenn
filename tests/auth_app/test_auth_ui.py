@@ -35,7 +35,8 @@ from genro_storage import StorageManager
 
 pytest.importorskip("gramlot_py_server")
 
-from genro_tytx import from_tytx, to_tytx  # noqa: E402
+from genro_tytx import to_tytx  # noqa: E402
+from gramlot.documents import read_answer  # noqa: E402
 from gramlot_py_server.kajenn import Application as GramlotApplication  # noqa: E402
 
 from tests.auth_app.test_auth_application import user  # noqa: E402
@@ -70,8 +71,15 @@ class Page(BasePage):
 '''
 
 
+PROVIDER = {"issuer": "https://accounts.example.com", "client_id": "client-123"}
+
+#: The elements of the login page that only the password login uses.
+PASSWORD_ELEMENTS = ("login-identity", "login-password", "login-group", "login-submit",
+                     "login-forgot")
+
+
 def build_server(tmp_path: Path, *, seeded: bool = True, key: str | None = None,
-                 **auth_options: Any) -> AsgiServer:
+                 external_url: str | None = None, **auth_options: Any) -> AsgiServer:
     """``_auth`` with its Gramlot pages and the protected page at ``/stock``.
 
     ``tmp_path`` keeps the files: a second server on it reads the same records.
@@ -93,7 +101,7 @@ def build_server(tmp_path: Path, *, seeded: bool = True, key: str | None = None,
             apps.application(code="stock", mount="stock", app_class=GramlotApplication,
                              pages=str(pages)).request(body="raw")
 
-    server = AsgiServer(config=Site)
+    server = AsgiServer(config=Site, external_url=external_url)
     if seeded:
         store = server.applications["_auth"].store
         store.save_group({"code": "admins", "tags": ["AUTH_ADMIN"]})
@@ -116,6 +124,15 @@ async def server(tmp_path: Path) -> AsyncIterator[AsgiServer]:
 def client_of(server: AsgiServer) -> httpx.AsyncClient:
     """One browser: a cookie jar on the ASGI server."""
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url=HOST)
+
+
+def read_reply(text: str) -> dict[str, Any]:
+    """The envelope of an RPC answer; a Bag result, sent as a block after it, is its ``value``."""
+    envelope, blocks = read_answer(text)
+    if blocks:
+        envelope["value"] = blocks[0]
+    reply: dict[str, Any] = envelope
+    return reply
 
 
 class Page:
@@ -142,20 +159,19 @@ class Page:
 
     async def call(self, name: str, **params: Any) -> Any:
         """The value of a data call; fails on an error outcome."""
-        reply = from_tytx((await self.envelope(name, params)).text)
+        reply = read_reply((await self.envelope(name, params)).text)
         assert "error" not in reply, reply["error"]
         return reply["value"]
 
     async def outcome(self, name: str, content_type: str = "data", **params: Any) -> str:
         """The error code of a call; fails on a value."""
-        reply = from_tytx((await self.envelope(name, params, content_type)).text)
+        reply = read_reply((await self.envelope(name, params, content_type)).text)
         assert "error" in reply, reply
         code: str = reply["error"]["code"]
         return code
 
     async def main(self) -> Any:
-        reply = from_tytx((await self.envelope("main", content_type="source")).text)
-        return reply
+        return read_reply((await self.envelope("main", content_type="source")).text)
 
 
 async def sign_in(client: httpx.AsyncClient, identity: str, password: str, group: str = "") -> Any:
@@ -187,7 +203,7 @@ class TestProtectedPage:
             page = await Page.open(client, "/stock")
             reply = await page.envelope("who")
             assert reply.headers["content-type"].startswith("application/json")
-            assert from_tytx(reply.text)["error"]["code"] == "not_authenticated"
+            assert read_reply(reply.text)["error"]["code"] == "not_authenticated"
             assert "<html" not in reply.text.lower()
 
     async def test_group_tags_only_of_the_active_group(self, server: AsgiServer) -> None:
@@ -243,6 +259,30 @@ class TestLoginPage:
             for text in ("login-icon", "/static/brand.svg", "login-forgot", "/help/password",
                          "login-register", "/join"):
                 assert text in source
+
+    async def test_password_off_leaves_only_the_providers(self, tmp_path: Path) -> None:
+        built = build_server(tmp_path, login={"password": False}, oidc={"google": PROVIDER},
+                             external_url="https://shop.example.com",
+                             forgot_password_url="/help/password", register_url="/join")
+        await start_server(built)
+        async with client_of(built) as client:
+            login = await Page.open(client, "/_auth/ui", "/login")
+            source = (await login.envelope("main", content_type="source")).text
+            for element_id in PASSWORD_ELEMENTS:
+                assert element_id not in source
+            for text in ("login-provider-oidc:google", "login-register", "login-cancel"):
+                assert text in source
+
+    async def test_password_off_keeps_the_form_for_the_temporary_administrator(
+        self, tmp_path: Path
+    ) -> None:
+        built = build_server(tmp_path, seeded=False, login={"password": False})
+        await start_server(built)
+        async with client_of(built) as client:
+            login = await Page.open(client, "/_auth/ui", "/login")
+            source = (await login.envelope("main", content_type="source")).text
+            for element_id in ("login-identity", "login-password", "login-submit"):
+                assert element_id in source
 
     async def test_the_login_page_is_public(self, server: AsgiServer) -> None:
         async with client_of(server) as client:
