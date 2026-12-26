@@ -186,7 +186,7 @@ def test_two_images_make_one_site(site: Site, capsys: pytest.CaptureFixture[str]
     assert site.get("/control/imported").text == "no"
     state = site.get("/store/state").json()
     assert state["title"] == "from the recipe"
-    assert state["python"] == [3, 12]
+    assert state["python"] == [3, 15]
     assert state["home"] == "/home/shop"
     assert not {name for name in state["environment"] if name.startswith("KAJENN")}
     with connect(f"ws://{site.address}/store/echo") as socket:
