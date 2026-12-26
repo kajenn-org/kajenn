@@ -81,6 +81,7 @@ import uvicorn
 
 from .application import BaseApplication
 from .application_parent import ApplicationParent
+from .auth.mixin import AUTHENTICATION_CODE
 from .exceptions import HTTPException
 from ._http_metrics import ROUTE_SCOPE_KEY, CountedExchange, HttpMetrics
 from .lifespan import QUITTING, RUNNING, STOPPING
@@ -226,6 +227,21 @@ class BaseServer(ApplicationParent):
     def applications(self) -> dict[str, BaseApplication]:
         """The served applications keyed by their ``code``."""
         return self.hosted_applications
+
+    @property
+    def login_settings(self) -> dict[str, str] | None:
+        """Public login and logout URLs, or None when this site has no login dialog.
+
+        Each read returns a fresh descriptor. It describes UI links only and
+        never establishes the identity or permissions of a caller.
+        """
+        auth = self.applications.get(AUTHENTICATION_CODE)
+        if auth is None:
+            return None
+        dialog = getattr(auth, "login_dialog_url", None)
+        if dialog is None:
+            return None
+        return {"dialogUrl": dialog, "logoutUrl": f"/{auth.mount}/logout"}
 
     async def applications_broadcast(
         self,

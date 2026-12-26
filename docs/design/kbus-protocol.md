@@ -117,6 +117,14 @@ application can read: the site, a part of the server section, `storage`,
 `databases`, `plugins`, `openapi` and the branch of the application itself. A
 value written with an `EnvResolver` travels as the name of the variable.
 
+Applications read `server.login_settings` synchronously. Each read returns
+a fresh dictionary with `dialogUrl` and `logoutUrl`, or `None` if there is
+no login dialog. The primary reads the current authentication application.
+Workers receive only these public links at bootstrap. Restart workers after
+changing the links. A primary that omits the optional field gives workers
+`None`. No application registry, credentials or authorization decision
+travels in this field.
+
 `protocol` is a number that changes only when the dialogue between the server
 and the process changes. A different number is refused with `kbus.Refused`
 before the configuration travels. The server writes both versions in its log.

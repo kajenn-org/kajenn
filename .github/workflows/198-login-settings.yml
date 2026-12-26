@@ -1,0 +1,50 @@
+name: Remote login settings
+on:
+  push:
+    branches: ['exp/198-login-settings']
+permissions:
+  contents: read
+jobs:
+  remote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.15'
+          check-latest: true
+      - name: Install and record versions
+        run: |
+          python -V
+          python -m pip install -U pip
+          python -m pip install -U ".[dev]"
+          python -m pip check
+          python -m pip list
+      - name: Measure worker imports in a fresh process
+        run: |
+          python -P - <<'PY'
+          import sys
+          previous = set()
+          def sample(stage):
+              global previous
+              with open("/proc/self/smaps_rollup") as data:
+                  kb = {line.split()[0]: int(line.split()[1]) for line in data
+                        if line.startswith(("Pss:", "Private_Clean:", "Private_Dirty:"))}
+              modules = {name.partition(".")[0] for name in sys.modules}
+              print(stage, "PSS KiB", kb["Pss:"], "private KiB",
+                    kb["Private_Clean:"] + kb["Private_Dirty:"], "modules", len(sys.modules),
+                    "added", sorted(modules - previous) if previous else [])
+              previous = modules
+          sample("interpreter")
+          import kbus
+          sample("kbus")
+          import kajenn.remote.__main__
+          sample("worker entrypoint")
+          PY
+      - name: Check remote applications and authentication
+        run: |
+          ruff check src/kajenn/{server,kbus_mixin,remote/parent,config/transport}.py tests/core/test_{configuration_transport,prepared_application}.py
+          python -m pytest -o addopts="" -q --tb=short tests/core/test_{configuration_transport,prepared_application,revocation_across_processes,remote_process}.py

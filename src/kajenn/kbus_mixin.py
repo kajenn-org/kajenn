@@ -718,7 +718,8 @@ class KBusMixin(KBusServiceMixin):
                          "speaks protocol %s (kajenn %s)", code, meta.get("protocol"),
                          meta.get("version"), PROTOCOL, version("kajenn"))
             raise kbus.Refused(f"this server speaks protocol {PROTOCOL}")
-        return kbus.Message({}, dump_configuration(self.config, code))
+        return kbus.Message({}, dump_configuration(
+            self.config, code, login_settings=self.login_settings))
 
     async def _serve_broadcast(self, message: kbus.Message) -> kbus.Message:
         """Run ``applications_broadcast`` for the process of an application.

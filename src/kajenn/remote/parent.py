@@ -108,6 +108,11 @@ class RemoteParent(KBusServiceMixin, AuthMixin, PluginMixin, TaskMixin, Applicat
             "server.applications is not available in the process of a remote application: "
             "send a command to a route of the other application with server.kbus_call")
 
+    @property
+    def login_settings(self) -> dict[str, str] | None:
+        """The public login links at startup, without access to the server's registry."""
+        return self.config.login_settings
+
     def is_enabled(self, code: str) -> bool:
         """Whether ``code`` is the application of this process, not removed."""
         return code in self.hosted_applications
