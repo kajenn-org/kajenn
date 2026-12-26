@@ -41,6 +41,7 @@ does, so both processes answer the same URLs.
 import asyncio
 import json
 import logging
+import secrets
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -211,6 +212,7 @@ class RemoteApplication(BaseApplication):
         self._declared_tags: list[dict[str, Any]] = []
         self._system_users: list[dict[str, Any]] = []
         self._broadcast_hooks: frozenset[str] = frozenset()
+        self._socket_contexts: dict[str, tuple[Any, dict[str, Any]]] = {}
         self.uses_session_websocket = False
         self.uses_spa_visits = False
 
@@ -482,6 +484,21 @@ class RemoteApplication(BaseApplication):
             if completed:
                 await stream.close()
 
+    async def resolve_socket_identity(self, ref: str, connection_id: Any) -> dict[str, Any] | None:
+        """Only the currently attached process can query its still open streams."""
+        context = self._socket_contexts.get(ref)
+        if context is None or context[0] != connection_id or connection_id is None:
+            raise kbus.Refused("inactive socket")
+        try:
+            avatar = await self.server.socket_identity(self, context[1])
+        except HTTPException:
+            raise kbus.Refused("socket authentication failed") from None
+        if (self._socket_contexts.get(ref) is not context
+                or self.server.applications.get(self.code) is not self
+                or self.server.refusal(self) is not None):
+            raise kbus.Refused("inactive socket")
+        return avatar_auth(avatar) if avatar is not None else None
+
     async def _forward_websocket(self, scope, receive, send) -> None:
         """Carry one websocket to the member: every event, both directions.
 
@@ -493,9 +510,11 @@ class RemoteApplication(BaseApplication):
         the KajennBus ends the bridge: the client's socket closes with code
         1009 and the application receives ``websocket.disconnect``.
         """
-        record = HttpRecord().encode_websocket(
-            {**scope,
-             "headers": self._without_session_cookie(scope["headers"])})
+        headers = self._without_session_cookie(scope["headers"])
+        record = HttpRecord().encode_websocket({
+            **scope, "headers": [(k, v) for k, v in headers
+                                 if k.lower() not in (b"authorization", b"proxy-authorization")]})
+        ref = secrets.token_urlsafe(24)
         client_open = True
         application_closed = False
         failure_code = 1011
@@ -504,6 +523,8 @@ class RemoteApplication(BaseApplication):
             nonlocal client_open, failure_code
             while True:
                 event = await receive()
+                if event["type"] == "websocket.disconnect":
+                    self._socket_contexts.pop(ref, None)
                 try:
                     await stream.send(websocket_message(event))
                 except kbus.FrameTooLarge as too_large:
@@ -526,6 +547,10 @@ class RemoteApplication(BaseApplication):
                 meta["spa_visit"] = scope["kajenn.spa_visit"]
                 if scope["auth"] is not None:
                     meta["auth"] = avatar_auth(scope["auth"])
+            else:
+                connection = self.server.kbus_dispatcher.connection_id(self.code)
+                self._socket_contexts[ref] = (connection, scope)
+                meta["socket_ref"] = ref
             async with self.server.open_external(self.code, kbus.Message(meta, record)) as stream:
                 forwarding = asyncio.create_task(to_application(stream))
                 try:
@@ -534,6 +559,8 @@ class RemoteApplication(BaseApplication):
                             message.meta["headers"] = self._without_session_set_cookie(
                                 message.meta["headers"])
                         event = websocket_event(message)
+                        if event["type"] == "websocket.close":
+                            self._socket_contexts.pop(ref, None)
                         await send(event)
                         if event["type"] == "websocket.close":
                             application_closed = True
@@ -546,6 +573,9 @@ class RemoteApplication(BaseApplication):
         except kbus.Error:
             if client_open and not application_closed:
                 await send({"type": "websocket.close", "code": failure_code})
+
+        finally:
+            self._socket_contexts.pop(ref, None)
 
     async def _trusted_avatar(self, scope) -> Any:
         """The identity this process vouches for, or ``None``.

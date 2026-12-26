@@ -6,7 +6,15 @@ version: 2
 build:
   os: ubuntu-24.04
   tools:
-    python: "3.12"
+    python: "latest"
+  jobs:
+    # Bootstrap uv with the builder's interpreter. Run pip and Sphinx on 3.15.
+    create_environment:
+      - python -m pip install --upgrade uv
+      - python -m uv venv --seed --python 3.15 "$READTHEDOCS_VIRTUALENV_PATH"
+    pre_build:
+      - python -c 'import sys; assert sys.version_info[:2] == (3, 15)'
+      - python -m pip check
 
 sphinx:
   configuration: docs/conf.py

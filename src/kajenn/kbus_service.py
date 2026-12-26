@@ -50,7 +50,7 @@ __all__ = ["MANAGEMENT_TAGS", "PROTOCOL", "SERVER_MEMBER", "KBusServiceMixin"]
 #: The number of the exchange between the server and the process of a remote
 #: application: what each side sends and expects. A change that the other side
 #: does not understand takes the next number; the server refuses any other one.
-PROTOCOL = 1
+PROTOCOL = 2
 
 #: The name of the server's own member on its dispatcher.
 SERVER_MEMBER = "server"

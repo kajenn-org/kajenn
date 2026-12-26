@@ -41,7 +41,7 @@ in the application container too.
 The image contains kajenn and the package of the application:
 
 ```dockerfile
-FROM python:3.13-slim
+FROM python:3.15-slim
 RUN pip install --no-cache-dir kajenn shop-package \
     && useradd --uid 10002 --create-home shop
 USER shop
@@ -51,6 +51,10 @@ ENTRYPOINT ["python", "-P", "-m", "kajenn.remote"]
 It can have another version of Python than the server. The two versions of
 kajenn can differ when they speak the same protocol. The server refuses another
 protocol before it sends the configuration, and writes both versions in its log.
+
+Kajenn 0.11.0 uses remote protocol 2. Upgrade the primary and the worker
+together. A worker running protocol 1 cannot serve a protocol 2 primary.
+The KBus wire version is independent of this check.
 
 The platform adds `--wait` to the command. With it the process waits for its server without a limit. Until the server
 admits it, the process does not import the application.

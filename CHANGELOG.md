@@ -7,7 +7,16 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
 ### Breaking
+
+- Upgrade remote workers and the primary together to Kajenn remote protocol 2.
+  Raw WebSocket handlers no longer receive Authorization in the worker.
+  Resolve each classic WebSocket call with
+  `await self.server.socket_identity(self, scope)`. SPA visits remain separate.
+  Remote applications can read public `server.login_settings`, register their
+  own raw sockets in `server.websockets` and check local `server.refusal(self)`.
 
 - An application with `spawner="subprocess"` runs in `python -m kajenn.remote`,
   not in a second Kajenn server. The process does not execute `config.py`: it
@@ -45,7 +54,7 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 - An application that the administrator disabled stays disabled when its process
   starts again. Only `enable` opens it.
 - `/_server/applications/remove` also answers `"until": "server_restart"`.
-- Kajenn requires kajenn-kbus 0.2.0 or later.
+- Kajenn requires kajenn-kbus 0.2.1 or later.
 
 ### Fixed
 
