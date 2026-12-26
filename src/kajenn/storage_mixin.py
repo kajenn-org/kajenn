@@ -24,7 +24,6 @@ and ``storage_key=`` and forwards everything else down the D16 chain.
 
 - ``None`` → a manager with the two default mounts, both on the deployment
   directory (the process cwd): ``site:`` and ``home:``;
-- a ``StorageManager`` instance → adopted as-is;
 - a ``list[dict]`` → genro-storage's own mount configuration, handed to
   ``configure()`` verbatim (``{"name": ..., "protocol": ..., ...}``); an EMPTY
   list reads like ``None`` — a recipe that declared a ``storage`` section for
@@ -100,9 +99,9 @@ class StorageMixin:
     """Storage capability mixin, composed over the base server. Arms no middleware.
 
     Constructor kwargs peeled here: ``storage`` — ``None`` (a manager with the
-    ``site:`` and ``home:`` mounts on the deployment directory), a ``StorageManager``
-    instance (adopted), or a ``list[dict]`` of genro-storage mount configs (empty
-    reads like ``None``); ``storage_key`` — the at-rest key material.
+    ``site:`` and ``home:`` mounts on the deployment directory) or a ``list[dict]``
+    of genro-storage mount configs (empty reads like ``None``); ``storage_key`` —
+    the at-rest key material.
     """
 
     def __init__(self, **kwargs: Any) -> None:

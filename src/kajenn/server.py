@@ -17,8 +17,10 @@
 ``BaseServer`` is the common substrate of every server (SPECIFICATION.md §4,
 D2): it is composed with its applications (``applications=`` kwarg, a list)
 and keeps them in a dict keyed by each app's ``code``, plus a private index by
-``mount`` — the one demux mechanism of D3. The set of applications is fixed at
-construction; registration is internal. At the base,
+``mount`` — the one demux mechanism of D3. Registration is internal: the
+constructor registers the declared applications, and a composition may register
+and remove others while the server runs (``register_application``,
+``remove_application``). At the base,
 ``authenticate()`` answers nobody (``None``) and ``session()`` answers none
 (``None``). It owns exactly one thread pool (D2): ``run_sync()`` dispatches a
 blocking handler onto it via ``loop.run_in_executor`` while async handlers stay
@@ -285,9 +287,10 @@ class BaseServer(ApplicationParent):
         Assigns the ownership channel (``app.server = self``), then indexes the
         well-known paths the app answers (``active_well_known()`` and
         ``active_default_well_known()``, read after the assignment so the app
-        can read its configuration). Internal: the
-        set of applications is fixed at construction, so the callers are
-        ``__init__`` and the composition layers building a server. A claimed
+        can read its configuration). Internal: the callers are ``__init__`` and
+        the composition layers, which also register an application on a running
+        server (``AsgiServer`` does it for a node written in its live
+        configuration). A claimed
         code, a claimed mount and a well-known path another application holds
         all raise ``ValueError``.
         """

@@ -133,7 +133,8 @@ holds the tag; the server verifies it through the
 [authentication application](authentication.md), which the site must mount:
 
 
-- schedule side: `list`, `create`, `enable`, `disable`, `run_now`, `logs`.
+- schedule side: `list`, `create`, `update`, `delete`, `enable`, `disable`,
+  `run_now`, `logs`.
 - spool side: `spool_list`, `progress`, `cancel`, `result`.
 
 ## How to verify it

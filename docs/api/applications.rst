@@ -1,8 +1,9 @@
 Applications
 ============
 
-The mountable application classes shipped by the core: OpenAPI and MCP. The
-``_server`` application and its sections live in their own package — see
+The mountable application classes shipped by the core: OpenAPI and MCP, and
+the mixin of the mobile association files. SPA applications have their own page,
+:doc:`spa`. The ``_server`` application and its sections live in their own package — see
 :doc:`server-app`.
 
 OpenAPI
@@ -20,5 +21,12 @@ MCP
    :show-inheritance:
 
 .. automodule:: kajenn.mcp.engine
+   :members:
+   :show-inheritance:
+
+Mobile association files
+------------------------
+
+.. automodule:: kajenn.mobile
    :members:
    :show-inheritance:

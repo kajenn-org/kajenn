@@ -93,7 +93,9 @@ __all__ = [
 class FatalBootError(Exception):
     """Raised by an ``on_startup`` hook to declare its failure fatal to the server.
 
-    The one exception ``_run_hook`` does not swallow on startup: the startup
+    It counts for an application already enabled when the startup runs its hook;
+    in the activation of an application registered disabled it is an ordinary
+    error. It is the one exception ``_run_hook`` does not swallow: the startup
     stops at the app that raised it and ``Lifespan.__call__`` answers
     ``lifespan.startup.failed`` (message = the exception text) instead of
     ``.complete``, so uvicorn exits. On shutdown the broadcast's ``on_error``

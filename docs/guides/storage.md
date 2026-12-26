@@ -91,7 +91,7 @@ Keep the same key to reopen persisted data; generating a replacement key does no
 re-encrypt existing files. Without key material, an encrypted write fails.
 Encryption does not authorize HTTP access: route permissions remain separate.
 
-```{admonition} In revisione
+```{admonition} Under review
 :class: warning
 
 This guide verifies local storage and encryption. Cloud-backend credentials,

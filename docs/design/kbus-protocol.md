@@ -143,10 +143,13 @@ with
 "uses_session_websocket": <bool>, "uses_spa_visits": <bool>, "pid": <pid>,
 "started": <bool>}`:
 the first two dicts are the application's `active_well_known()` and
-`active_default_well_known()`, public path → route. The server indexes those
-paths for that application, replacing those of a previous process, tells the
-spawner the role joined and records the pid. A dict that is not made of
-non-empty strings, a declared path another application declares, or a default
+`active_default_well_known()`, public path → route; the two lists of dicts are
+its `declared_tags` and `system_users`. The server indexes those paths for that
+application, replacing those of a previous process, tells the spawner the role
+joined, records the pid and keeps the two lists on the mount. When the
+authentication application is mounted, it creates the missing records they
+declare. A dict that is not made of non-empty strings, a list that is not made
+of dicts, a declared path another application declares, or a default
 another application gives, is refused with `kbus.Refused`: the process ends
 and is relaunched. A declared path never conflicts with another application's
 default: the declared one answers. See [well-known URLs](../guides/hidden-paths.md).
@@ -228,6 +231,26 @@ answered, no new request, served by the server or by an external application,
 accepts the credential; a request already past authentication is not
 interrupted. A process that joins later starts with an empty cache.
 
+## Running a method in the process
+
+`RemoteApplication.remote_call(name, *args, **kwargs)` calls
+`<code>.remote_call` with `meta = {"method": <name>}` and the arguments as TYTX
+json (`{"args", "kwargs"}`). The process runs that method, sync or async, on its
+application and replies with the result as TYTX json. This is how a broadcast
+hook reaches an application in its own process. Only the dedicated process
+serves the call, and only for the `server` member: any other is refused with
+`kbus.Refused`. No answer within `request_timeout` raises `TimeoutError`; an
+exception of the method arrives as `kbus.RemoteError`.
+
+## Messages to a SPA page
+
+The page channel of a SPA application lives in the server. A process that sends
+a message to a page calls `server.spa_push` with
+`meta = {"cid", "user", "page_id", "path"}` and the serialized message as
+payload. The server delivers it on the page's socket and replies
+`meta = {"delivered": true | false}`. The call is accepted only from the
+process of an external application.
+
 ## The envelope
 
 A message carries the request in `meta` and the body in the payload:
@@ -239,6 +262,7 @@ A message carries the request in `meta` and the body in the payload:
 | `auth` | `{"identity", "group", "tags"}` of the caller's avatar, with optional `"data"` as the TYTX json string of its data Bag when the Bag is nonempty |
 | `channel` | becomes `scope["kajenn.channel"]` |
 | `kbus` | `true` on a forwarded request that reached the server as a bus call; becomes `scope["kajenn.kbus"]` |
+| `spa_visit` | the visit of a SPA application (`uses_spa_visits`), prepared by the server; becomes `scope["kajenn.spa_visit"]`, only on a message from the `server` member |
 | `genro` | `{"page_id", "reply_path"}`, the keys present on the forwarded scope; each becomes `scope["genro.<key>"]` |
 
 `auth` is read by the execution point (`RoutedApplication.execute`) as the
@@ -257,8 +281,10 @@ a single typed value included.
 A forwarded HTTP request opens one stream, the request record as the opening
 message. The process answers on it:
 
-- one message `meta = {"status", "headers"}`, empty payload, at
+- one message `meta = {"status", "headers", "route_name"}`, empty payload, at
   `http.response.start` — headers as `[name, value]` latin-1 text pairs;
+  `route_name` is the name of the route that answered, `""` when there is none.
+  The mount writes it in its own scope, for the HTTP metrics of the server;
 - one message `meta = {"more_body"}` per `http.response.body`, the chunk as
   payload;
 - the close of its direction after the body whose `more_body` is false.
@@ -285,7 +311,8 @@ is written.
 
 When the application class defines `serve_websocket`, a websocket on its mount
 opens one stream with `meta = {"format": "websocket", "path"}` and a websocket
-scope record as payload (`HttpRecord.encode_websocket`). Without it, the socket
+scope record as payload (`HttpRecord.encode_websocket`). For a SPA application
+that owns a session socket, `meta` also carries `spa_visit` and `auth`. Without it, the socket
 goes through WSX as for any application.
 
 Every ASGI websocket event crosses the stream as one message, in both
@@ -420,7 +447,7 @@ An exception the application raises before its answer starts does not become a
 response in the process: the first message of the answer is
 `{"failure": {"status", "detail", "headers"}}` for an `HTTPException` (plus
 `location` for a `Redirect`), `{"failure": {"detail"}}` for any other
-exception, and the mount raises it again, so the server's middleware answers it
+exception, each with its `route_name`, and the mount raises it again, so the server's middleware answers it
 as it answers an application of its own. `scope["session"]` stays `None` in the
 process: the session store lives in the server.
 

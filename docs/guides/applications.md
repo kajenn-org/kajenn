@@ -127,7 +127,103 @@ forwards its identity, and only when the request carries no `Authorization`
 header. In the process `scope["session"]` is `None`: a handler reads the
 identity, not the session object.
 
-### Pages that retain server-side state
+## Adding and removing applications on a running server
+
+The set of applications is not fixed at startup. The server watches the
+`applications` branch of its live configuration, `server.application_nodes`:
+
+```python
+import asyncio
+
+from genro_routes import route
+from kajenn import RoutedApplication
+
+
+class Report(RoutedApplication):
+    @route()
+    def view(self):
+        return {"report": "ok"}
+
+
+async def add_report(server):
+    server.application_nodes.application(code="report", app_class=Report)
+    while not server.is_enabled("report"):
+        await asyncio.sleep(0.05)
+
+
+async def remove_report(server):
+    await server.remove_live("report")
+```
+
+A new node builds the application and registers it disabled. Its mount answers 503
+with `Retry-After` until `on_startup` returns. If `on_startup` raises, the
+application stays disabled, so bound the wait in real code. A claimed code or
+mount raises `ValueError` to the writer.
+
+`remove_live(code)` disables the application (503 without `Retry-After`), awaits
+its `on_remove`, then frees its code, its mount and its well-known paths: the
+mount answers 404. `on_shutdown` is not called.
+
+The management application offers the same over HTTP, under
+`/_server/applications/`, with the tag `SERVER_ADMIN`:
+
+| Route | Effect |
+| --- | --- |
+| `GET list` | Every application with its mount, its state and the reason |
+| `POST add` | Add an application: `app_class` as `"package.module:Class"`, `code`, and `params` for its constructor |
+| `POST disable` | Answer 503; the instance stays registered |
+| `POST enable` | Answer again, with the same instance |
+| `POST remove` | Take the application away |
+
+`add` imports and builds any application class the process can import: give
+`SERVER_ADMIN` to nobody who must not run code on the server.
+
+- The change lives in the memory of the process. After a restart the server reads
+  the recipe again.
+- An application with `spawner` can be added only when the recipe already declared
+  one at startup.
+- `_server` cannot be disabled or removed.
+
+## Calling one hook on every application
+
+`server.applications_broadcast(name, ...)` calls one method on every application
+that has it and returns the answers as `[(code, result)]`. A method takes part
+when one of its definitions in the class hierarchy carries `@broadcast_hook`; an
+override does not repeat the decorator.
+
+```python
+from genro_routes import route
+from kajenn import AsgiServer, RoutedApplication, broadcast_hook
+
+
+class PriceListener:
+    @broadcast_hook
+    def prices_changed(self, currency):
+        return f"{self.code}: {currency}"
+
+
+class Shop(PriceListener, RoutedApplication):
+    @route(openapi_method="post")
+    async def reload(self, currency: str):
+        answers = await self.server.applications_broadcast("prices_changed", currency)
+        return dict(answers)
+
+
+class Quotes(PriceListener, RoutedApplication):
+    pass
+
+
+server = AsgiServer(applications=[Shop, Quotes])
+```
+
+`POST /shop/reload` with `{"currency": "EUR"}` answers
+`{"shop": "shop: EUR", "quotes": "quotes: EUR"}`. The calls run in registration
+order, or in reverse with `reverse=True`. The first exception stops the broadcast
+and reaches the caller, unless `on_error(code, exception)` is given: then the next
+application is called. Applications in every state are asked, disabled ones
+included; one in its own process answers over the bus.
+
+## Pages that retain server-side state
 
 Use `SpaApplicationBase` when a browser opens several pages that share a
 login and each page needs its own server-side data. A page can call its
