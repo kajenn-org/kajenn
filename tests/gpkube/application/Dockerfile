@@ -1,13 +1,17 @@
 # The image of the application of the gpkube trial: the same kajenn wheel as
 # the server image, and a package that the server does not have.
 #
-#   docker buildx build --build-context wheels=<folder of the wheel> \
-#     --build-arg VERSION=1 tests/gpkube/application
-FROM python:3.12-slim
+# The folder "wheels" has the wheel and constraints.txt, which qualify.py writes.
+ARG PYTHON_BASE
+FROM ${PYTHON_BASE}
 
-COPY --from=wheels *.whl /tmp/wheels/
-RUN pip install --no-cache-dir /tmp/wheels/*.whl \
-    && pip check \
+ARG PIP_VERSION
+RUN python -m pip install --no-cache-dir "pip==${PIP_VERSION}"
+
+COPY --from=wheels *.whl constraints.txt /tmp/wheels/
+RUN python -m pip install --no-cache-dir --constraint /tmp/wheels/constraints.txt \
+        /tmp/wheels/*.whl \
+    && python -m pip check \
     && rm -rf /tmp/wheels \
     && useradd --uid 10002 --create-home shop
 

@@ -95,11 +95,12 @@ class Trial(Namespace):
             return None
 
     def answers(self, version: str) -> None:
-        """Five answers in a row from the pod of the application, with ``version``."""
+        """Five answers in a row from the newest pod, which runs the image of ``version``."""
         self.served(RETURN)
         expected = {"title": "gpkube trial", "host": self.pod()["metadata"]["name"],
                     "version": version}
         assert [self.state() for _ in range(5)] == [expected] * 5
+        assert self.container()["imageID"].endswith(self.digests[f"W{version}"])
 
     def usage(self, name: str) -> str:
         """The memory and the CPU that the container of ``name`` used."""
@@ -132,10 +133,9 @@ def test_the_server_starts_before_the_application(trial: Trial) -> None:
     trial.answers("1")
     assert trial.identity("server") == server
 
-    # The nodes run the images of the files, and the server does not have the application.
-    for name, key in (("server", "S1"), ("shop", "W1")):
-        (container,) = trial.containers(name)
-        assert container["imageID"].endswith(trial.digests[key])
+    (container,) = trial.containers("server")
+    assert container["imageID"].endswith(trial.digests["S1"])
+    # The server does not have the application.
     found = trial.kubectl("exec", "deployment/server", "--", "python", "-c",
                           "import importlib.util; print(importlib.util.find_spec('shop'))")
     assert found.strip() == "None"
