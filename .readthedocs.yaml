@@ -13,7 +13,7 @@ build:
       - python -m pip install --upgrade uv
       - python -m uv venv --seed --python 3.15 "$READTHEDOCS_VIRTUALENV_PATH"
     pre_build:
-      - python -c 'import sys; assert sys.version_info[:2] == (3, 15)'
+      - python --version | grep -E '^Python 3[.]15[.]'
       - python -m pip check
 
 sphinx:
