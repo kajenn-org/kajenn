@@ -26,6 +26,8 @@ Usage::
     kajenn sites                                  # list the configured sites
     kajenn stop demo                              # stop a running site
     kajenn remove demo                            # drop a card
+    kajenn db upgrade demo default
+    kajenn db batch demo default --job shop.align --run-id run1
     kajenn db plan demo default                   # the migration plan of one database
     kajenn db apply ./config.py chat:archive      # apply it
 
@@ -45,6 +47,10 @@ handler of ``NAME`` runs ``migration_plan(NAME)`` or ``migrate(NAME)``, the
 handlers are closed — also when the operation fails — and
 ``{"name": NAME, "result": ...}`` is printed as plain JSON. The operator launches it; the server never does. A database whose
 handler does not offer the operation is an error, never an empty result.
+
+``db upgrade SOURCE NAME`` and ``db batch SOURCE NAME --job MODULE.NAME --run-id ID``
+only open the selected handler. Neither command starts an HTTP listener or a
+scheduler. The handler supplies the catalog, transactions and durable history.
 
 Explicit ``--host``/``--port`` are forwarded as ``AsgiServer`` kwargs: the
 server's own "explicit kwarg wins over the configured value" rule does the
@@ -533,22 +539,34 @@ class ServerLauncher:
 
 
 class DatabaseCommand:
-    """One ``db plan|apply`` invocation: the configured server, never started.
+    """One offline database invocation: the configured server, never started.
 
     The source is resolved by ``ServerLauncher`` exactly as ``serve`` resolves
     it, so a registered name, a config.py, a template and a quickstart target
     all name the same databases they serve.
     """
 
-    OPERATIONS = {"plan": "migration_plan", "apply": "migrate"}
+    OPERATIONS = {
+        "plan": "migration_plan",
+        "apply": "migrate",
+        "upgrade": "upgrade",
+        "batch": "batch",
+    }
 
     def __init__(self, options: argparse.Namespace, registry: SitesRegistry) -> None:
-        self.launcher = ServerLauncher(options, registry)
         self.operation = self.OPERATIONS[options.operation]
         self.database = options.database
+        self.job = options.job
+        self.run_id = options.run_id
+        if self.operation == "batch":
+            if not self.job or not self.run_id:
+                raise CliError("batch requires --job MODULE.NAME and --run-id ID")
+        elif self.job is not None or self.run_id is not None:
+            raise CliError("--job and --run-id are only valid for batch")
+        self.launcher = ServerLauncher(options, registry)
 
     async def operate(self, server: AsgiServer) -> dict[str, object]:
-        """Check ``database``, open every handler, run the operation, close them all.
+        """Check ``database``, open required handlers, run the operation, close them.
 
         An unknown name or a handler without the operation is a ``CliError``
         before any handler is opened. A handler failure — opening, or the
@@ -560,17 +578,29 @@ class DatabaseCommand:
             handler = server.database_handler(self.database, self.operation)
         except (LookupError, ValueError) as error:
             raise CliError(str(error)) from error
+        data_job = self.operation in ("upgrade", "batch")
         opened = []
         try:
-            for each in server.db_handlers.values():
+            handlers = (handler,) if data_job else server.db_handlers.values()
+            for each in handlers:
                 try:
                     await each.open()
                 except Exception as failure:
+                    if data_job:
+                        raise CliError("Data job handler failed to open") from failure
                     raise CliError(f"{type(each).__name__}.open failed: {failure}") from failure
                 opened.append(each)
             try:
-                result = getattr(handler, self.operation)(self.database)
+                operation = getattr(handler, self.operation)
+                if self.operation == "batch":
+                    result = operation(self.database, job=self.job, run_id=self.run_id)
+                else:
+                    result = operation(self.database)
             except Exception as failure:
+                if data_job:
+                    raise CliError(
+                        f"{self.operation} failed ({type(failure).__name__})"
+                    ) from failure
                 raise CliError(
                     f"{type(handler).__name__}.{self.operation} failed: {failure}"
                 ) from failure
@@ -579,7 +609,10 @@ class DatabaseCommand:
                 try:
                     await each.close()
                 except Exception as failure:
-                    print(f"{type(each).__name__}.close failed: {failure}", file=sys.stderr)
+                    if data_job:
+                        print("Data job handler failed to close", file=sys.stderr)
+                    else:
+                        print(f"{type(each).__name__}.close failed: {failure}", file=sys.stderr)
         return {"name": self.database, "result": result}
 
     def run(self) -> int:
@@ -811,7 +844,7 @@ class Cli:
         remove.add_argument("name")
         remove.set_defaults(handler=self.remove)
 
-        db = commands.add_parser("db", help="read or apply the migration of a declared database")
+        db = commands.add_parser("db", help="manage a declared database schema or run data jobs")
         db.add_argument("operation", choices=sorted(DatabaseCommand.OPERATIONS))
         db.add_argument(
             "source",
@@ -819,6 +852,8 @@ class Cli:
             "or a registered name",
         )
         db.add_argument("database", metavar="NAME", help="the database name (foo, chat:foo)")
+        db.add_argument("--job", metavar="MODULE.NAME", help="registered batch script")
+        db.add_argument("--run-id", metavar="ID", help="reuse this ID to resume a batch")
         db.set_defaults(
             handler=self.db, name=None, home=None, host=None, port=None, reload=False, debug=False
         )

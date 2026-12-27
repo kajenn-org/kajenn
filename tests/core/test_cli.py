@@ -738,3 +738,67 @@ class TestDbCommand:
         assert "FailingCloseHandler.close failed: socket gone" in err
         assert "LoggingHandler.migrate failed: connection refused" in err
         assert self.events(log) == ["open", "migrate broken", "close"]
+
+
+class TestOfflineDataJobs:
+    """The CLI dispatches only declared operations, opening the selected handler."""
+
+    def test_handler_lifetime(self, tmp_path, capsys):
+        log = tmp_path / "events.log"
+        recipe = (
+            DB_RECIPE.replace(
+                'frozenset({{"migration_plan", "migrate"}})',
+                'frozenset({{"upgrade", "batch"}})',
+            )
+            .replace(
+                "    def migration_plan(self, name):",
+                """    def upgrade(self, name):
+        self.record("upgrade " + name)
+        return ["done"]
+
+    def batch(self, name, *, job, run_id):
+        self.record(" ".join([name,job,run_id]))
+        if run_id == "bad":
+            raise ValueError("private content")
+        return ["ok"]
+
+    def migration_plan(self, name):""",
+            )
+            .replace(
+                '        dbs.database(code="audit"',
+                '        dbs.database(code="other", handler_class=FailingCloseHandler, log={log!r})\n'
+                '        dbs.database(code="audit"',
+            )
+        )
+        module = tmp_path / "config.py"
+        module.write_text(recipe.format(log=str(log)))
+        cli = Cli(registry=SitesRegistry(base_dir=tmp_path))
+        args = [str(module), "default"]
+        assert cli.run(["db", "upgrade", *args]) == 0
+        assert json.loads(capsys.readouterr().out)["result"] == ["done"]
+        batch = ["db", "batch", *args, "--job", "shop.align", "--run-id"]
+        assert cli.run([*batch, "r1"]) == 0
+        assert json.loads(capsys.readouterr().out)["result"] == ["ok"]
+        assert cli.run([*batch, "bad"]) == 1
+        error = capsys.readouterr().err
+        assert "ValueError" in error and "private content" not in error
+        assert "socket gone" not in error
+        assert log.read_text().splitlines() == [
+            "open",
+            "upgrade default",
+            "close",
+            "open",
+            "default shop.align r1",
+            "close",
+            "open",
+            "default shop.align bad",
+            "close",
+        ]
+
+    @pytest.mark.parametrize(
+        "args", [["batch"], ["upgrade", "--job", "shop.align"], ["apply", "--run-id", "r1"]]
+    )
+    def test_invalid_args_before_configuration(self, tmp_path, capsys, args):
+        cli = Cli(registry=SitesRegistry(base_dir=tmp_path))
+        assert cli.run(["db", args[0], "missing", "default", *args[1:]]) == 1
+        assert "--" in capsys.readouterr().err
