@@ -113,6 +113,34 @@ dies while a socket is open closes it with code 1011. A client message over the
 client's socket closes with code 1009 and the application receives
 `websocket.disconnect`.
 
+### Identity on a classic raw socket
+
+For a protected call, read the current identity at the handshake and again
+before every operation. Use the same code in local and remote applications.
+
+```python
+from kajenn.exceptions import HTTPException
+
+async def can_edit(self, scope):
+    try:
+        avatar = await self.server.socket_identity(self, scope)
+    except HTTPException:
+        return False
+    return avatar is not None and "editor" in avatar.tags
+```
+
+The primary checks the original Authorization header first. An invalid
+credential fails even when a session is logged in. Without a credential the
+primary reads the session again, so a role change, expiry or logout applies
+to the next call. The worker receives neither that header nor the session
+cookie. Keep the scope of each connection separate. A disconnected socket
+or a reference from another application cannot supply an identity.
+
+The application can register its own sockets with
+`self.server.websockets.register(socket)`. Always unregister in a
+`finally` block. The registry belongs to the worker. SPA visits and WSX
+page channels have their own identity checks.
+
 ## Page channels and server push
 
 The core offers one seam for addressing a single page later: a client sends

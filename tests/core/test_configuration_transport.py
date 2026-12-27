@@ -397,3 +397,20 @@ def test_the_variables_are_those_of_the_resolvers_sent(served, folder, monkeypat
     shared = {"SHOP_STORAGE_KEY"}
     assert variable_names(served, "shop") == shared | {"SHOP_TITLE", "SHOP_DSN"}
     assert variable_names(served, "nested") == shared | {"NESTED"}
+
+
+def test_login_settings_are_public_links_only(served):
+    assert load_configuration(dump_configuration(served, "shop")).login_settings is None
+    urls = {"dialogUrl": "/id/login", "logoutUrl": "/id/logout"}
+    payload = dump_configuration(served, "shop", login_settings={**urls, "secret": "private-marker"})
+    assert b"private-marker" not in payload and b"secret-auth" not in payload
+    received = load_configuration(payload)
+    assert received.login_settings == urls
+    assert received.login_settings is not received.login_settings
+    assert received.node("applications._auth") is None
+
+
+def test_login_settings_reject_invalid_links_without_logging_the_value(served):
+    with pytest.raises(ConfigError, match="dialogUrl") as error:
+        dump_configuration(served, "shop", login_settings={"dialogUrl": ["private-marker"]})
+    assert "private-marker" not in str(error.value)

@@ -117,6 +117,14 @@ application can read: the site, a part of the server section, `storage`,
 `databases`, `plugins`, `openapi` and the branch of the application itself. A
 value written with an `EnvResolver` travels as the name of the variable.
 
+Applications read `server.login_settings` synchronously. Each read returns
+a fresh dictionary with `dialogUrl` and `logoutUrl`, or `None` if there is
+no login dialog. The primary reads the current authentication application.
+Workers receive only these public links at bootstrap. Restart workers after
+changing the links. A primary that omits the optional field gives workers
+`None`. No application registry, credentials or authorization decision
+travels in this field.
+
 `protocol` is a number that changes only when the dialogue between the server
 and the process changes. A different number is refused with `kbus.Refused`
 before the configuration travels. The server writes both versions in its log.
@@ -314,6 +322,30 @@ opens one stream with `meta = {"format": "websocket", "path"}` and a websocket
 scope record as payload (`HttpRecord.encode_websocket`). For a SPA application
 that owns a session socket, `meta` also carries `spa_visit` and `auth`. Without it, the socket
 goes through WSX as for any application.
+
+For raw sockets the application owns registration. It can call
+`server.websockets.register(socket)` and unregister in a `finally` block.
+This registry is local to the worker. The primary keeps its own WSX registry.
+The primary checks the mount before forwarding. In a worker,
+`server.refusal(app)` checks only local readiness, startup failure, removal
+and shutdown for the hosted instance. It cannot grant access, check credentials
+or report a subsequent administrative change in the primary.
+
+For a classic raw socket the primary keeps the handshake and sends an opaque
+`socket_ref` in the opening metadata. The application calls
+`await self.server.socket_identity(self, scope)` at handshake and before each
+RPC. In the worker this calls `server.socket_identity` with that reference.
+The primary checks the dispatcher-assigned sender and connection, the mounted
+application and the live stream, then resolves the original Authorization
+header or the current session. It checks the binding again after the await.
+It returns an avatar or `None` for anonymous callers. A rejected credential or
+an inactive stream raises HTTPUnauthorized. Require an authenticated avatar
+on protected operations. Never reuse an earlier avatar after a failed lookup.
+
+Closing either side invalidates the reference. The worker receives neither
+the session cookie nor Authorization. SPA visits keep their existing checks.
+Kajenn remote protocol 2 requires updating both ends together. This does
+not change the KBus wire protocol.
 
 Every ASGI websocket event crosses the stream as one message, in both
 directions, starting with the client's `websocket.connect`:

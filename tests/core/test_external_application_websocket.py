@@ -36,12 +36,17 @@ from .test_external_application_streaming import wait_for_file
 
 SOCKETS = '''
 
+from kajenn.websocket import WebSocket
+
 class Sockets(Billing):
     async def serve_websocket(self, scope, receive, send):
+        assert self.server.refusal(self) is None
+        socket = WebSocket(scope, receive, send)
         marker = scope["query_string"].decode().partition("=")[2]
         message = await receive()
         assert message["type"] == "websocket.connect"
         await send({"type": "websocket.accept"})
+        self.server.websockets.register(socket)
         closed = "none"
         try:
             while True:
@@ -54,13 +59,17 @@ class Sockets(Billing):
                     await send({"type": "websocket.close", "code": 4000})
                     closed = "by-app"
                     return
-                if text == "pid":
+                if text == "registered":
+                    count = len(self.server.websockets.snapshot())
+                    await send({"type": "websocket.send", "text": str(count)})
+                elif text == "pid":
                     await send({"type": "websocket.send", "text": str(os.getpid())})
                 elif text is not None:
                     await send({"type": "websocket.send", "text": text})
                 else:
                     await send({"type": "websocket.send", "bytes": message["bytes"]})
         finally:
+            self.server.websockets.unregister(socket)
             if marker:
                 with open(marker, "w") as handle:
                     handle.write(closed)
@@ -215,3 +224,20 @@ async def test_the_socket_behaves_the_same_spawned_and_inprocess(tmp_path):
     inprocess = await exchange(write_socket_recipe(tmp_path / "inproc",
                                                    declaration='mount="billing"'))
     assert spawned == inprocess
+
+
+async def test_worker_owns_raw_socket_registry(tmp_path):
+    async with running(write_socket_recipe(tmp_path)) as server:
+        first, second = (Socket(server, "/billing/socket") for _ in range(2))
+        for count, item in enumerate((first, second), 1):
+            assert (await item.open())["type"] == "websocket.accept"
+            await item.say("registered")
+            assert (await item.next())["text"] == str(count)
+            assert not server.websockets.snapshot()
+        await first.say("close")
+        assert (await first.next())["type"] == "websocket.close"
+        await asyncio.wait_for(first.task, 10)
+        await second.say("registered")
+        assert (await second.next())["text"] == "1"
+        await second.say("close")
+        await asyncio.wait_for(second.task, 10)

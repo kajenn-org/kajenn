@@ -112,7 +112,7 @@ LIFESPAN_ENDINGS = frozenset({
 #: ``server`` alone is a route of a mounted application (``kbus_call``).
 PROCESS_ROUTES = frozenset({SERVER_MEMBER, *(f"{SERVER_MEMBER}.{route}" for route in (
     "configuration", "joined", "spa_push", "send_message", "applications_broadcast",
-    "application_failed"))})
+    "application_failed", "socket_identity"))})
 
 #: The ceilings that ``transport_limits`` reads on both sides of the bus.
 KAJENN_VARIABLES = ("KAJENN_FRAME_MAX_BYTES", "KAJENN_HTTP_MAX_BODY_BYTES")
@@ -686,6 +686,15 @@ class KBusMixin(KBusServiceMixin):
             self._check_connection(code, message.meta)
             self.begin_removal(code, failed=True)
             answer = kbus.Message()
+        elif route == "socket_identity":
+            self._check_connection(code, message.meta)
+            app = self.applications.get(code)
+            ref = message.meta.get("socket_ref")
+            if not isinstance(app, RemoteApplication) or not isinstance(ref, str):
+                raise kbus.Refused("inactive socket")
+            auth = await app.resolve_socket_identity(ref, message.meta["connection_id"])
+            self._check_connection(code, message.meta)
+            answer = kbus.Message({"auth": auth})
         elif route == "spa_push":
             meta = message.meta
             delivered = await deliver_page_message(
@@ -718,7 +727,8 @@ class KBusMixin(KBusServiceMixin):
                          "speaks protocol %s (kajenn %s)", code, meta.get("protocol"),
                          meta.get("version"), PROTOCOL, version("kajenn"))
             raise kbus.Refused(f"this server speaks protocol {PROTOCOL}")
-        return kbus.Message({}, dump_configuration(self.config, code))
+        return kbus.Message({}, dump_configuration(
+            self.config, code, login_settings=self.login_settings))
 
     async def _serve_broadcast(self, message: kbus.Message) -> kbus.Message:
         """Run ``applications_broadcast`` for the process of an application.

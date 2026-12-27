@@ -1,21 +1,8 @@
 name: Kubernetes
 
-# An application whose container Kubernetes starts, restarts and updates. The
-# cluster lives in the job, and the images are built from this checkout and
-# never published.
+# One runner builds both test images once for Docker and the kind cluster.
 "on":
-  pull_request:
-    branches: [develop]
-    paths:
-      - 'src/kajenn/remote/**'
-      - 'src/kajenn/kbus_mixin.py'
-      - 'src/kajenn/spawner.py'
-      - 'src/kajenn/worker_credential.py'
-      - 'tests/kubernetes/**'
-      - 'tests/containers/application/**'
-      - 'Dockerfile'
-      - 'pyproject.toml'
-      - '.github/workflows/kubernetes.yml'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -28,23 +15,29 @@ jobs:
     timeout-minutes: 25
     env:
       KAJENN_KIND_CONTEXT: kind-kajenn
+      KAJENN_SERVER_IMAGE: kajenn-trial-server:1
+      KAJENN_APPLICATION_IMAGE: kajenn-trial-application:1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.15'
+          check-latest: true
 
       - name: Build the wheel and install the test tools
         run: |
           python -m pip install --upgrade pip build
           python -m build --wheel
-          pip install ".[dev]" pytest-xdist
+          wheel=$(realpath dist/*.whl)
+          sha256sum "$wheel"
+          pip install "${wheel}[dev]" pytest-xdist
+          pip check
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4.4.1
 
       - name: Build the images, the application in two versions
         run: |
@@ -54,6 +47,12 @@ jobs:
               --build-arg "VERSION=$version" \
               --build-context wheels=dist tests/containers/application
           done
+
+      - name: Test the same images with Docker and Compose
+        run: |
+          docker image inspect --format '{{.Id}} {{.Size}}' kajenn-trial-server:1 kajenn-trial-application:{1,2}
+          pytest --no-cov -ra tests/containers
+          df -h .
 
       - name: Create the cluster
         run: |

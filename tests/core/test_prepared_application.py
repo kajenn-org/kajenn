@@ -79,6 +79,13 @@ class Shop(RoutedApplication):
         return os.getpid()
 
     @route()
+    def login_ui(self):
+        settings = self.server.login_settings
+        if settings is not None:
+            settings["dialogUrl"] = "changed"
+        return {"settings": self.server.login_settings}
+
+    @route()
     async def endless(self):
         await asyncio.Event().wait()
 '''
@@ -530,3 +537,59 @@ async def test_the_credential_never_leaves_the_server(platform, monkeypatch, cap
     for word in ("s3cret", "SHOP_ENTRY_WORD", str(platform.credential)):
         assert word not in everything
     assert "worker_credential" not in said[0]
+
+
+@pytest.mark.parametrize("auth", [None, "AuthApplicationBase", "WithDialog"])
+async def test_login_settings_on_primary_subprocess_and_prepared(platform, auth):
+    path = Path(platform.config())
+    if auth:
+        path.write_text("""
+from kajenn import AuthApplicationBase
+from tests.storage_support import MemoryAuthStore
+
+
+class WithDialog(AuthApplicationBase):
+    login_dialog_url = "/identity/sign-in"
+
+""" + path.read_text() + f"""
+        apps.application(code="_auth", app_class={auth}, mount="identity").store(
+            store_class=MemoryAuthStore)
+""")
+    expected = ({"dialogUrl": "/identity/sign-in", "logoutUrl": "/identity/logout"}
+                if auth == "WithDialog" else None)
+    async with running(str(path), wait=False) as server:
+        await serves(server, await platform.start())
+        await until(lambda: server.is_enabled("hosted"))
+        settings = server.login_settings
+        assert settings == expected
+        if settings is not None:
+            settings.clear()
+            assert server.login_settings == expected
+        for code in ("shop", "hosted"):
+            answer = await ask(server, f"/{code}/login_ui")
+            assert answer.status == 200
+            assert answer.json == {"settings": expected}
+
+
+async def test_local_refusal_follows_worker_lifecycle(platform):
+    from kajenn.config.transport import load_configuration
+    from kajenn.lifespan import STOPPING
+    from kajenn.remote.parent import RemoteParent
+
+    async with running(platform.config(), wait=False) as server:
+        config = load_configuration(dump_configuration(server.config, "shop"))
+        worker = RemoteParent(config, "shop", None)
+        app = worker.application
+        assert worker.refusal(app).status_code == 503
+        worker._ready = True
+        assert worker.refusal(app) is None
+        assert worker.refusal(server.applications["shop"]).status_code == 503
+        worker.lifespan.failed_startups.add("shop")
+        assert worker.refusal(app).status_code == 503
+        worker.lifespan.failed_startups.clear()
+        worker.state = STOPPING
+        assert worker.refusal(app).status_code == 503
+        retiring = RemoteParent(config, "shop", None)
+        retiring._ready = True
+        await retiring._remove()
+        assert retiring.refusal(retiring.application).status_code == 503

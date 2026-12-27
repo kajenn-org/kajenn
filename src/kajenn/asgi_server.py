@@ -98,6 +98,8 @@ from .config.templates import (
 )
 from .db import DbHandlerBase
 from .middleware import MiddlewareMixin
+from .middleware.session import SessionMiddleware
+from .exceptions import HTTPUnauthorized
 from .plugin_mixin import PluginMixin
 from .remote_application import RemoteApplication
 from .server import BaseServer
@@ -165,6 +167,19 @@ class AsgiServer(
         self._register_configured_databases(self.config)
         self._removals: dict[str, asyncio.Task[None]] = {}
         self.watch_applications()
+
+    async def socket_identity(self, app: Any, scope: dict[str, Any]) -> Avatar | None:
+        """Resolve this raw socket again at handshake and before each RPC.
+
+        The primary owns the browser session. A supplied credential has the
+        same precedence as in authenticate(), even when it is invalid.
+        """
+        if (scope.get("type") != "websocket" or self.applications.get(app.code) is not app
+                or self.refusal(app) is not None):
+            raise HTTPUnauthorized("inactive socket application")
+        layer = self.get_middleware(SessionMiddleware)
+        session = layer.get_session(scope) if layer is not None else None
+        return await self.authenticate({**scope, "session": session})
 
     def watch_applications(self) -> None:
         """Subscribe to the ``applications`` branch of the live configuration.
