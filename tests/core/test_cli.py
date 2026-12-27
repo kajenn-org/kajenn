@@ -738,3 +738,105 @@ class TestDbCommand:
         assert "FailingCloseHandler.close failed: socket gone" in err
         assert "LoggingHandler.migrate failed: connection refused" in err
         assert self.events(log) == ["open", "migrate broken", "close"]
+
+
+class TestOfflineDataJobs:
+    """The CLI dispatches only declared operations, opening the selected handler."""
+
+    def test_handler_lifetime(self, tmp_path, capsys):
+        log = tmp_path / "events.log"
+        recipe = (
+            DB_RECIPE.replace(
+                'frozenset({{"migration_plan", "migrate"}})',
+                'frozenset({{"upgrade", "batch"}})',
+            )
+            .replace(
+                "    def migration_plan(self, name):",
+                """    def upgrade(self, name):
+        self.record("upgrade " + name)
+        return ["done"]
+
+    def batch(self, name, *, job, run_id):
+        self.record(" ".join([name,job,run_id]))
+        if run_id == "bad":
+            raise ValueError("private content")
+        return ["ok"]
+
+    def migration_plan(self, name):""",
+            )
+            .replace(
+                '        dbs.database(code="audit"',
+                '        dbs.database(code="other", handler_class=FailingCloseHandler, log={log!r})\n'
+                '        dbs.database(code="audit"',
+            )
+        )
+        module = tmp_path / "config.py"
+        module.write_text(recipe.format(log=str(log)))
+        cli = Cli(registry=SitesRegistry(base_dir=tmp_path))
+        args = [str(module), "default"]
+        assert cli.run(["db", "upgrade", *args]) == 0
+        assert json.loads(capsys.readouterr().out)["result"] == ["done"]
+        batch = ["db", "batch", *args, "--job", "shop.align", "--run-id"]
+        assert cli.run([*batch, "r1"]) == 0
+        assert json.loads(capsys.readouterr().out)["result"] == ["ok"]
+        assert cli.run([*batch, "bad"]) == 1
+        error = capsys.readouterr().err
+        assert "ValueError" in error and "private content" not in error
+        assert "socket gone" not in error
+        assert log.read_text().splitlines() == [
+            "open",
+            "upgrade default",
+            "close",
+            "open",
+            "default shop.align r1",
+            "close",
+            "open",
+            "default shop.align bad",
+            "close",
+        ]
+
+    @pytest.mark.parametrize(
+        "args", [["batch"], ["upgrade", "--job", "shop.align"], ["apply", "--run-id", "r1"]]
+    )
+    def test_invalid_args_before_configuration(self, tmp_path, capsys, args):
+        cli = Cli(registry=SitesRegistry(base_dir=tmp_path))
+        assert cli.run(["db", args[0], "missing", "default", *args[1:]]) == 1
+        assert "--" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("phase", "exit_code", "events"),
+        [("open", 1, ["open"]), ("close", 0, ["open", "upgrade", "close"])],
+    )
+    def test_handler_failure_does_not_expose_connection_details(
+        self, tmp_path, capsys, phase, exit_code, events
+    ):
+        log = tmp_path / "events.log"
+        recipe = (
+            DB_RECIPE.format(log=str(log))
+            .replace('"migration_plan", "migrate"', '"upgrade", "migrate"')
+            .replace(
+                "    def migration_plan(self, name):",
+                '    def upgrade(self, name):\n        self.record("upgrade")\n    def migration_plan(self, name):',
+            )
+        )
+        marker = f'self.record("{phase}")'
+        module = tmp_path / "config.py"
+        module.write_text(
+            recipe.replace(marker, marker + '\n        raise RuntimeError("private DSN")')
+        )
+        cli = Cli(registry=SitesRegistry(base_dir=tmp_path))
+        assert cli.run(["db", "upgrade", str(module), "default"]) == exit_code
+        output = capsys.readouterr()
+        assert f"Data job handler failed to {phase}" in output.err
+        assert "private DSN" not in output.err + output.out
+        assert log.read_text().splitlines() == events
+
+    def test_existing_plan_open_failure_preserves_diagnostics(self, tmp_path, capsys):
+        recipe = DB_RECIPE.format(log=str(tmp_path / "events.log"))
+        module = tmp_path / "config.py"
+        module.write_text(
+            recipe.replace('self.record("open")', 'raise RuntimeError("unavailable")')
+        )
+        cli = Cli(registry=SitesRegistry(base_dir=tmp_path))
+        assert cli.run(["db", "plan", str(module), "default"]) == 1
+        assert "LoggingHandler.open failed: unavailable" in capsys.readouterr().err
