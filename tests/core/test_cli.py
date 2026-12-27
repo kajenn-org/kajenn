@@ -802,3 +802,41 @@ class TestOfflineDataJobs:
         cli = Cli(registry=SitesRegistry(base_dir=tmp_path))
         assert cli.run(["db", args[0], "missing", "default", *args[1:]]) == 1
         assert "--" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("phase", "exit_code", "events"),
+        [("open", 1, ["open"]), ("close", 0, ["open", "upgrade", "close"])],
+    )
+    def test_handler_failure_does_not_expose_connection_details(
+        self, tmp_path, capsys, phase, exit_code, events
+    ):
+        log = tmp_path / "events.log"
+        recipe = (
+            DB_RECIPE.format(log=str(log))
+            .replace('"migration_plan", "migrate"', '"upgrade", "migrate"')
+            .replace(
+                "    def migration_plan(self, name):",
+                '    def upgrade(self, name):\n        self.record("upgrade")\n    def migration_plan(self, name):',
+            )
+        )
+        marker = f'self.record("{phase}")'
+        module = tmp_path / "config.py"
+        module.write_text(
+            recipe.replace(marker, marker + '\n        raise RuntimeError("private DSN")')
+        )
+        cli = Cli(registry=SitesRegistry(base_dir=tmp_path))
+        assert cli.run(["db", "upgrade", str(module), "default"]) == exit_code
+        output = capsys.readouterr()
+        assert f"Data job handler failed to {phase}" in output.err
+        assert "private DSN" not in output.err + output.out
+        assert log.read_text().splitlines() == events
+
+    def test_existing_plan_open_failure_preserves_diagnostics(self, tmp_path, capsys):
+        recipe = DB_RECIPE.format(log=str(tmp_path / "events.log"))
+        module = tmp_path / "config.py"
+        module.write_text(
+            recipe.replace('self.record("open")', 'raise RuntimeError("unavailable")')
+        )
+        cli = Cli(registry=SitesRegistry(base_dir=tmp_path))
+        assert cli.run(["db", "plan", str(module), "default"]) == 1
+        assert "LoggingHandler.open failed: unavailable" in capsys.readouterr().err
