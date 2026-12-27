@@ -185,8 +185,10 @@ Three of them govern almost every API decision:
 
 Two more shape how you extend the framework:
 
-- **Routes are static from boot** — the route tree is fixed when the server
-  starts; routing is never used as a mutable registry.
+- **Routes are static from boot** — the route tree of an application is fixed
+  when the application is built; routing is never used as a mutable registry. The
+  set of applications can change on a running server (see
+  [Mounting applications](guides/applications.md#adding-and-removing-applications-on-a-running-server)).
 - **Extension is by subclassing.** You grow an application by subclassing the
   right base (`RoutedApplication`, `SessionMixin`, and so on),
   not by patching instances at runtime.

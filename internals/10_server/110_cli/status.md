@@ -99,20 +99,16 @@ A named `serve` writes the card, then the pid file, before uvicorn starts. With
 
 Claim anchors: [`adopt_registered`](../../../src/kajenn/__main__.py#ServerLauncher.adopt_registered), [`ensure_importable`](../../../src/kajenn/__main__.py#ServerLauncher.ensure_importable), [`build_server`](../../../src/kajenn/__main__.py#ServerLauncher.build_server), [`check_home`](../../../src/kajenn/__main__.py#ServerLauncher.check_home), [`adopt_site_identity`](../../../src/kajenn/__main__.py#ServerLauncher.adopt_site_identity), [`ServerLauncher.run`](../../../src/kajenn/__main__.py#ServerLauncher.run).
 
-## `serve --role`
+## `python -m kajenn.remote`
 
-`--role application:<code>` builds `AsgiServer(config=<path>, role=<role>)`
-from a `config.py` path and runs `server.run_role()`. The role form passes no
-host, port, home, name, snapshot or debug to the server. It writes no card and
-no pid file. `run_role` opens no HTTP listener: it reads the connection URL
-from `KAJENN_KBUS_PARENT` and joins the server's kbus.
-
-`SubprocessSpawner` is the caller of this form: it starts
-`python -m kajenn serve <source> --role <role>`
+`kajenn serve` has no form for the process of a remote application. That
+process is a module of its own, `kajenn.remote`, and `SubprocessSpawner` is its
+caller: `python -P -m kajenn.remote --path <folder>...`
 (`test_the_token_is_not_on_the_command_line` in
-`tests/core/test_external_application.py`).
+`tests/core/test_external_application.py`). It opens no HTTP listener and
+writes no card and no pid file.
 
-Claim anchors: [`build_server` role branch](../../../src/kajenn/__main__.py#ServerLauncher.build_server), [`run_role`](../../../src/kajenn/kbus_mixin.py#KBusMixin.run_role).
+Claim anchors: [`serve`](../../../src/kajenn/remote/__main__.py#serve), [`SubprocessSpawner`](../../../src/kajenn/spawner.py#SubprocessSpawner).
 
 ## `serve --reload`
 

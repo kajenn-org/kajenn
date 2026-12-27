@@ -59,8 +59,6 @@ from typing import Any
 import kbus
 from genro_builders.contrib.config import ConfigHandler
 
-from ..server_app.server_app import ServerApplication
-
 __all__ = ["ConfigError", "ConfigurationHandler"]
 
 #: The ``server.kbus`` attributes of a ``wss://`` dispatcher: its certificate and key,
@@ -95,7 +93,7 @@ class ConfigurationHandler(ConfigHandler):
         handed — the class is instantiated HERE, with the section's remaining
         attributes, ``tasks`` becomes the ``tasks``
         tuning dict, ``websocket`` the websocket options and ``kbus`` the
-        dispatcher options — ``address``, ``certfile``/``keyfile``/``cafile`` and
+        dispatcher options — ``address``, ``external_address``, ``certfile``/``keyfile``/``cafile`` and
         the ``kbus.Limits`` its six limits build; an address that is not
         ``unix://`` or ``wss://``, or a ``wss://`` one without certificate and
         key, is refused: all are
@@ -126,6 +124,12 @@ class ConfigurationHandler(ConfigHandler):
                 kwargs["save_session"] = save_path
             store_class = options.pop("store_class", None)
             if store_class is not None:
+                if ttl is not None:
+                    if "default_ttl" in options:
+                        raise ValueError(
+                            "server.session: ttl and default_ttl are the same value of the "
+                            "store: declare one of them")
+                    options["default_ttl"] = ttl
                 kwargs["session_store"] = store_class(**options)
         if self.node("server.websocket") is not None:
             websocket = self.closed_attrs("server.websocket", "origins", "max_concurrent")
@@ -135,15 +139,17 @@ class ConfigurationHandler(ConfigHandler):
             kwargs["websocket"] = websocket
         if self.node("server.kbus") is not None:
             options = self.closed_attrs(
-                "server.kbus", "address", *KBUS_TLS, *KBUS_LIMITS)
-            address = options.pop("address", None)
+                "server.kbus", "address", "external_address", *KBUS_TLS, *KBUS_LIMITS)
+            addresses = {word: options.pop(word, None) for word in ("address", "external_address")}
             tls = {name: options.pop(name, None) for name in KBUS_TLS}
-            if address is not None and not address.startswith(("unix://", "wss://")):
-                raise ValueError(f"server.kbus address {address!r}: use unix://<path> "
-                                 "or wss://<host>:<port>/<path>")
+            for word, value in addresses.items():
+                if value is not None and not value.startswith(("unix://", "wss://")):
+                    raise ValueError(f"server.kbus {word} {value!r}: use unix://<path> "
+                                     "or wss://<host>:<port>/<path>")
+            address = addresses["address"]
             if (address or "").startswith("wss://") and not (tls["certfile"] and tls["keyfile"]):
                 raise ValueError(f"server.kbus address {address!r} needs certfile and keyfile")
-            kwargs["kbus"] = {"address": address, "limits": kbus.Limits(**options), **tls}
+            kwargs["kbus"] = {**addresses, "limits": kbus.Limits(**options), **tls}
         if self.node("server.tasks") is not None:
             kwargs["tasks"] = self.closed_attrs(
                 "server.tasks", "enabled", "tick_seconds", "mount"
@@ -213,7 +219,7 @@ class ConfigurationHandler(ConfigHandler):
                 switches[child.label] = options or True
         return switches
 
-    def applications(self) -> tuple[list[tuple[type, dict[str, Any]]], str | None]:
+    def applications(self) -> tuple[list[tuple[type | str, dict[str, Any]]], str | None]:
         """The declared applications as ``(app_class, kwargs)`` pairs, plus ``default``.
 
         Every attribute of the envelope except ``app_class`` is a constructor
@@ -232,18 +238,40 @@ class ConfigurationHandler(ConfigHandler):
         entries = [self.application_entry(child) for child in node.value or ()]
         return entries, self("applications.default", default=None)
 
-    def application_entry(self, node: Any) -> tuple[type, dict[str, Any]]:
+    def application_entry(self, node: Any) -> tuple[type | str, dict[str, Any]]:
         """One ``application`` node as an ``(app_class, kwargs)`` pair.
 
         Read the way ``applications`` reads every entry: the boot and an
         application added to a running server go through the same reading.
+        A class written as text (``ClassName``) stays text: without ``spawner``,
+        ``code`` and ``mount`` it is a ``ValueError``.
+
+        ``worker_credential`` is not read: the kwargs hold what the recipe
+        wrote, a resolver not called. The server reads it while it runs, and a
+        file that is not there yet does not stop the boot.
         """
+        credential = node.attr.get("worker_credential")
+        if credential is not None:
+            node = type(node)(node.parent_bag, node.label, node_tag=node.node_tag, attr={
+                name: value for name, value in node.attr.items() if name != "worker_credential"})
         kwargs = self.open_attrs(node)
+        if credential is not None:
+            kwargs["worker_credential"] = credential
         app_class = kwargs.pop("app_class")
-        if kwargs.get("code") == "_server" and not issubclass(app_class, ServerApplication):
-            raise ValueError(
-                f"application '_server' must be a ServerApplication, got {app_class.__name__}"
-            )
+        if isinstance(app_class, str):
+            needed = ("code", "mount") if credential is not None else ("spawner", "code", "mount")
+            missing = [word for word in needed if kwargs.get(word) is None]
+            if missing:
+                raise ValueError(f"application {app_class!r}: this server does not import the "
+                                 f"class, declare {', '.join(missing)}")
+            return app_class, kwargs
+        if kwargs.get("code") == "_server":
+            from ..server_app.server_app import ServerApplication
+
+            if not issubclass(app_class, ServerApplication):
+                raise ValueError(
+                    f"application '_server' must be a ServerApplication, got {app_class.__name__}"
+                )
         return app_class, kwargs
 
     def databases(self) -> list[dict[str, Any]]:

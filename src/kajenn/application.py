@@ -99,7 +99,8 @@ if TYPE_CHECKING:
     from .server import BaseServer
     from .types import Receive, Scope, Send
 
-__all__ = ["ApplicationGrammar", "BaseApplication", "broadcast_hook", "is_broadcast_hook"]
+__all__ = ["ApplicationGrammar", "BaseApplication", "broadcast_hook", "broadcast_hook_names",
+           "is_broadcast_hook"]
 
 _MISSING = object()
 
@@ -130,6 +131,12 @@ def is_broadcast_hook(cls: type, name: str) -> bool:
     """
     return any(getattr(klass.__dict__[name], "_kajenn_broadcast_hook", False)
                for klass in cls.__mro__ if name in klass.__dict__)
+
+
+def broadcast_hook_names(cls: type) -> list[str]:
+    """The names of the broadcast hooks of ``cls``, in alphabetical order."""
+    return sorted({name for klass in cls.__mro__ for name in vars(klass)
+                   if is_broadcast_hook(cls, name)})
 
 
 # A collection key is a Bag label and a path segment: an identifier, never
@@ -362,11 +369,16 @@ class BaseApplication:
 
     @property
     def async_db(self) -> Any:
-        """The awaitable face of ``db``. The same object as ``get_async_db()``."""
+        """The awaitable face of ``db``, as ``get_async_db()`` gives it.
+
+        The handler's ``async_view`` makes the view. With ``DbHandlerBase``,
+        each access gives a new view. Every view wraps the same object that
+        ``db`` gives in this call.
+        """
         return self.get_async_db()
 
     def get_async_db(self, name: str | None = None) -> Any:
-        """The awaitable face of ``get_db(name)``: the same taken object, through its handler."""
+        """The awaitable face of ``get_db(name)``: a view of the taken object, made by its handler."""
         resolved = self.database_name(name)
         taken = self.server.take_database(resolved)
         return self.server.databases[resolved].async_view(taken)

@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<!-- generated from remote-application-process.xml by xmldocs: do not edit, edit the XML -->
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>The light process of a remote application</title><style>
+:root {
+  --bg: #fbfaf7; --fg: #1d1d1b; --muted: #6b6a66; --line: #e2dfd8; --panel: #f3f1ec;
+  --code-bg: #f0eee8; --accent: #2f5d8a;
+  --ok: #2e7d4f; --warn: #a86b00; --bad: #b23b3b; --info: #2f5d8a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #18181a; --fg: #e8e6e1; --muted: #9a9890; --line: #33332f; --panel: #212123;
+    --code-bg: #26262a; --accent: #8fb4dc;
+    --ok: #6cc28f; --warn: #e0a940; --bad: #e57373; --info: #8fb4dc;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #18181a; --fg: #e8e6e1; --muted: #9a9890; --line: #33332f; --panel: #212123;
+  --code-bg: #26262a; --accent: #8fb4dc;
+  --ok: #6cc28f; --warn: #e0a940; --bad: #e57373; --info: #8fb4dc;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
+h1 { font-size: 1.9rem; line-height: 1.2; margin: 4px 0 8px; }
+h2 { font-size: 1.35rem; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.12rem; margin: 28px 0 8px; }
+h4 { font-size: 1rem; margin: 20px 0 6px; }
+a { color: var(--accent); }
+code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg);
+  padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { margin: 0; overflow-x: auto; }
+pre code { display: block; padding: 12px 14px; background: none; }
+figure { margin: 16px 0; }
+figure.code { background: var(--code-bg); border-radius: 8px; }
+figure.code figcaption { font-size: 0.8rem; color: var(--muted); padding: 8px 14px 0; }
+figure.diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; }
+figure.embed { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; }
+figure.embed figcaption { font-size: 0.85rem; color: var(--muted); text-align: center; margin-top: 8px; }
+figure.embed svg { max-width: 100%; height: auto; }
+.tag-script { color: var(--bad); }
+figure.diagram figcaption { font-size: 0.85rem; color: var(--muted); text-align: center; margin-top: 8px; }
+figure.diagram svg { max-width: 100%; height: auto; }
+.diagram-dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .diagram-light { display: none; }
+  :root:not([data-theme="light"]) .diagram-dark { display: block; }
+}
+:root[data-theme="dark"] .diagram-light { display: none; }
+:root[data-theme="dark"] .diagram-dark { display: block; }
+.doc-type { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.75rem; color: var(--muted); }
+.doc-meta { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 0.9rem; }
+.muted { color: var(--muted); font-size: 0.9em; }
+.box { border: 1px solid var(--line); border-left: 4px solid var(--line); background: var(--panel);
+  border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+.box-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.box-foot { margin-top: 6px; }
+.box.fact { border-left-color: var(--info); }
+.box.rule-must { border-left-color: var(--ok); }
+.box.rule-must-not { border-left-color: var(--bad); }
+.box.rule-should { border-left-color: var(--warn); }
+.box.limit { border-left-color: var(--warn); }
+.box.decision-open, .box.decision-proposed { border-left-color: var(--warn); }
+.box.decision-decided { border-left-color: var(--ok); }
+.box.decision-rejected { border-left-color: var(--bad); }
+.box.example { border-left-color: var(--accent); }
+.box.done { border-left-color: var(--ok); }
+.tag-done { color: var(--ok); }
+.tag-doing, .tag-in-progress { color: var(--info); }
+.tag-todo { color: var(--muted); }
+.tag-approved { color: var(--ok); }
+.source { font-size: 0.8rem; }
+.why { margin-top: 4px; }
+.tag { display: inline-block; font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; color: var(--muted); }
+.tag-test, .tag-run, .tag-must, .tag-decided, .tag-accepted { color: var(--ok); }
+.tag-read, .tag-review { color: var(--info); }
+.tag-should, .tag-open, .tag-proposed, .tag-draft { color: var(--warn); }
+.tag-must-not, .tag-rejected { color: var(--bad); }
+.options li { margin: 6px 0; }
+.options li.chosen b { color: var(--ok); }
+.choice { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.step-num { color: var(--muted); font-weight: 400; margin-right: 6px; }
+.table-wrap { overflow-x: auto; margin: 16px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+caption { text-align: left; color: var(--muted); padding-bottom: 6px; }
+th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+th { background: var(--panel); }
+  </style></head><body><main><header class="doc-head"><div class="doc-type">Proposal</div><h1>The light process of a remote application</h1><div class="doc-meta"><span>proposal/remote-application-process</span><span>2026-12-25</span><span>Giovanni Porcari</span><span class="tag tag-draft">draft</span></div></header><section class="part problem"><h2>Problem</h2>
+    <p>An application with <code>spawner="subprocess"</code> runs in its own process. That process creates a complete <code>AsgiServer</code> for one application (<a href="https://github.com/kajenn-org/kajenn/issues/198">kajenn-org/kajenn#198</a>).</p>
+    <p>The process must be as light as possible. It must contain only the application and what the application needs to work through kbus.</p>
+    <p>An application can also need a container image different from the image of the server. The process must be correct for that case from the start (owner, 2026-12-25). If not, the solution must change immediately after.</p>
+    <section class="section"><h3>The original design (owner)</h3>
+      <ol>
+        <li>An application is a routing class. kajenn mounts it and it runs in the process of kajenn.</li>
+        <li>A remote application runs in a separate process. kbus makes this transparent.</li>
+        <li>The process of the remote application contains the minimum to manage the application and the kbus that talks to the server.</li>
+      </ol>
+      <p>The code of today follows points 1 and 2. It does not follow point 3.</p>
+    </section>
+  </section><section class="part current"><h2>Current state</h2>
+    <section class="section"><h3>How the process starts</h3>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/spawner.py:116</code><span class="muted">2026-12-25</span></div><div>The spawner starts <code>python -m kajenn serve &lt;config&gt; --role application:&lt;code&gt;</code> with the Python of the server.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/asgi_server.py:155</code><span class="muted">2026-12-25</span></div><div>The process builds an <code>AsgiServer</code> from the complete configuration, then keeps only the application with that code.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-run">run</span><code class="source">src/kajenn/config/default_config.py:119</code><span class="muted">2026-12-25</span></div><div>The process executes the whole <code>config.py</code>. Thus it also imports the modules of the other applications.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-run">run</span><code class="source">src/kajenn/__init__.py:31</code><span class="muted">2026-12-25</span></div><div>An import of any <code>kajenn</code> module executes <code>kajenn/__init__.py</code>, which imports the complete package.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/kbus_mixin.py:780</code><span class="muted">2026-12-25</span></div><div>The process calls <code>demux</code> on a request that the main process already gave to the application. It does the same at lines 667 and 717 for WSK and websocket.</div></div>
+    </section>
+
+    <section class="section"><h3>What ties the process to the machine of the server</h3>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/spawner.py:215</code><span class="muted">2026-12-25</span></div><div><code>SPAWNERS</code> has one entry, <code>subprocess</code>: a child process in the same container. Thus the application uses the image of the server. The recipe has no word for an image.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/spawner.py:117</code><span class="muted">2026-12-25</span></div><div>The process reads <code>config.py</code> from the disk of the server.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/spawner.py:118</code><span class="muted">2026-12-25</span></div><div>The process inherits all the environment variables of the server.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/config/elements.py:325</code><span class="muted">2026-12-25</span></div><div>The recipe holds the imported class. Thus the server must have the code of the application.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/remote_application.py:182</code><span class="muted">2026-12-25</span></div><div>The mount in the server reads from the class: <code>code</code>, <code>mount</code>, the broadcast hooks, <code>serve_websocket</code>, <code>uses_session_websocket</code> and <code>uses_spa_visits</code>. The recipe reads its grammar.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/kbus_mixin.py:381</code><span class="muted">2026-12-25</span></div><div>The server recognizes a process by its pid. Two containers can have the same pid.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/kbus_mixin.py:316</code><span class="muted">2026-12-25</span></div><div>The URL for the process uses the address where the server listens. An address such as <code>0.0.0.0</code> is not an address that a different container can call.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-run">run</span><code class="source">genro_bag Bag.to_tytx</code><span class="muted">2026-12-25</span></div><div>An <code>EnvResolver</code> travels as a resolver: the process that receives it reads its own environment. A class does not travel (<code>TypeError</code>).</div></div>
+    </section>
+
+    <section class="section"><h3>Where the memory goes</h3>
+      <p>Method: <code>phys_footprint</code> on macOS 27.0.1 arm64, Python 3.13.9, median of 5 to 7 runs. No measurement was made on Linux or with a genropy site.</p>
+      <div class="table-wrap"><table><caption>Memory in MiB</caption>
+        <tr><th>Case</th><th>MiB</th></tr>
+        <tr><td>Process of a minimal remote application, ready</td><td>57.4</td></tr>
+        <tr><td>Only the import of <code>kajenn.__main__</code></td><td>57.3</td></tr>
+        <tr><td>Import of the parts in this proposal and a <code>kajenn.config</code> without <code>server_app</code> and <code>genro_storage</code></td><td>47.0</td></tr>
+        <tr><td>Import of the parts in this proposal, without <code>kajenn.config</code></td><td>42.2</td></tr>
+        <tr><td>Import of <code>RoutedApplication</code> alone</td><td>38.4</td></tr>
+        <tr><td>Import of <code>kbus</code> alone</td><td>21.9</td></tr>
+        <tr><td>Python alone</td><td>7.9</td></tr>
+      </table></div>
+      <div class="table-wrap"><table><caption>Memory of some libraries in the import of kajenn, in MiB</caption>
+        <tr><th>Library</th><th>MiB</th></tr>
+        <tr><td><code>httpx</code>, <code>jwt</code> and <code>cryptography</code></td><td>8.5</td></tr>
+        <tr><td><code>genro_storage</code></td><td>3.8</td></tr>
+        <tr><td><code>uvicorn</code></td><td>2.9</td></tr>
+        <tr><td><code>prometheus_client</code></td><td>2.7</td></tr>
+        <tr><td><code>psutil</code></td><td>2.3</td></tr>
+      </table></div>
+      <p>The cost is in the imports. A smaller server object saves no memory if the imports do not change.</p>
+    </section>
+  </section><section class="part solution"><h2>Proposed solution</h2>
+    <section class="section"><h3>Rules given by the owner (2026-12-25)</h3>
+      <div class="box rule rule-must"><div class="box-head"><span class="tag tag-must">must</span></div><div>An application in a remote process has the same information and the same behaviour as in process.</div></div>
+      <div class="box rule rule-must"><div class="box-head"><span class="tag tag-must">must</span></div><div>The parent of the application in the remote process is a fake parent. It is a fake kajenn, not a kajenn.</div></div>
+      <div class="box rule rule-must"><div class="box-head"><span class="tag tag-must">must</span></div><div>The remote process receives the configuration of the server and only the branch of its application. The application <code>alfa</code> receives <code>applications.alfa</code>.</div></div>
+      <div class="box rule rule-must-not"><div class="box-head"><span class="tag tag-must-not">must-not</span></div><div>An application does not take another application. It sends a command through a route, and the command goes through kajenn: <code>alfa</code>, then kajenn, then <code>beta</code>.</div></div>
+      <div class="box rule rule-must-not"><div class="box-head"><span class="tag tag-must-not">must-not</span></div><div>The session of the server does not travel to the remote process.</div></div>
+    </section>
+
+    <p>The next sections are a proposal. The owner did not decide them.</p>
+
+    <section class="section"><h3>What the process contains</h3>
+      <ol>
+        <li>The application.</li>
+        <li>One kbus member. It receives a request, gives it directly to the application and sends the answer. It does not call <code>demux</code>. When the application calls its own route with <code>kbus_call</code>, the fake parent removes the mount from the path.</li>
+        <li>The fake parent, the object that the application reads as <code>self.server</code>.</li>
+      </ol>
+      <div class="table-wrap"><table><caption>Answers of the fake parent</caption>
+        <tr><th>It answers alone</th><th>It asks the server over kbus</th></tr>
+        <tr><td><code>config</code></td><td><code>authenticate</code></td></tr>
+        <tr><td><code>databases</code>, <code>take_database</code>, <code>release_databases</code></td><td><code>kbus_call</code>, <code>kbus_post</code> to other applications</td></tr>
+        <tr><td><code>run_sync</code>, <code>run_on_loop</code></td><td><code>send_message</code> and <code>forward_spa_message</code> to a page</td></tr>
+        <tr><td><code>requests</code> of the application</td><td><code>applications_broadcast</code></td></tr>
+        <tr><td><code>external_url</code>, <code>debug</code>, route plugins, process metrics</td><td><code>application_failed</code></td></tr>
+      </table></div>
+      <p><code>storage</code> loads on first use. The register of a SPA application stays in the application, in this process.</p>
+    </section>
+
+    <section class="section"><h3>What the process does not contain</h3>
+      <div class="table-wrap"><table><caption>Left out</caption>
+        <tr><th>Part</th><th>Where it stays</th></tr>
+        <tr><td><code>uvicorn</code> and the HTTP port</td><td>Main process</td></tr>
+        <tr><td>The middleware and the session store</td><td>Main process</td></tr>
+        <tr><td><code>_server</code>, <code>_auth</code> and the OIDC libraries</td><td>Main process</td></tr>
+        <tr><td>The sockets of the pages</td><td>Main process</td></tr>
+        <tr><td>The selection of the application and the start of the processes</td><td>Main process</td></tr>
+        <tr><td>The other applications and their configuration</td><td>Main process or their own process</td></tr>
+        <tr><td>The tasks</td><td>Not in this proposal: their management needs a complete review, which comes last (owner, 2026-12-25)</td></tr>
+      </table></div>
+    </section>
+
+    <section class="section"><h3>One contract for the same image and for a different image</h3>
+      <div class="box rule rule-must"><div class="box-head"><span class="tag tag-must">must</span></div><div>The process starts with only two things: the kbus URL with its credential and connection options, and an image that contains the application. It uses no file, no environment variable and no pid of the server.</div><div class="muted why">The process is then the same in a child process and in a container</div></div>
+      <div class="table-wrap"><table><caption>What changes from today</caption>
+        <tr><th>Subject</th><th>Today</th><th>Proposed</th></tr>
+        <tr><td>Configuration</td><td>Read from <code>config.py</code></td><td>Received from the server</td></tr>
+        <tr><td>Class</td><td>Imported by the server and by the process</td><td>Sent as text, <code>module:Class</code>. Only the process imports it.</td></tr>
+        <tr><td>Data that the server reads from the class</td><td>Read on the class</td><td>Sent by the process with <code>server.joined</code>, with the well-known paths and the tags</td></tr>
+        <tr><td>Name of one start of the process</td><td>The pid</td><td>A value that the server creates for each start</td></tr>
+        <tr><td>Version</td><td>Always the same</td><td>Sent at the connection. The server refuses a protocol that is not compatible before it sends the configuration.</td></tr>
+        <tr><td>Address of the server</td><td>The address where it listens</td><td>An address that the process can call, written in the recipe when it is different</td></tr>
+        <tr><td>Secrets</td><td>The environment of the server</td><td>The environment of the process, read by <code>EnvResolver</code>. A container receives it from its declaration. For a child process see <a class="ref" href="#d-environment">d-environment</a>.</td></tr>
+      </table></div>
+      <p>With <code>spawner="subprocess"</code> the recipe does not change. The recipe holds the class, and the server gets the text from it.</p>
+    </section>
+
+    <section class="section"><h3>Declaration of an image</h3>
+      <p>The image is declared on the <code>application</code> element, because it belongs to that application. The names in this example are not decided:</p>
+      <figure class="code"><figcaption>python</figcaption><pre><code># same image: a child process
+apps.application(code="alfa", app_class=Alfa, spawner="subprocess")
+
+# different image: the server does not have the code of beta
+apps.application(code="beta", app_class="beta.app:Beta", mount="beta",
+                 image="registry.example.com/beta:1.4")</code></pre></figure>
+      <ul>
+        <li>The image of <code>beta</code> contains Python, kajenn, the package of <code>beta</code> and the start command of the light process. That command replaces the <code>ENTRYPOINT</code> of the kajenn image. The image contains no <code>config.py</code>.</li>
+        <li>When the class is text, <code>code</code> and <code>mount</code> are in the recipe, because the server cannot read them on the class.</li>
+        <li>When the class is text, the server knows only the basic words of an application: <code>parameters</code>, <code>request</code>, <code>databases</code> and <code>plugin_configuration</code>. The process checks the values when it starts.</li>
+        <li>kbus uses <code>wss://</code>. A unix socket does not leave the container. <code>server.kbus</code> already accepts this address.</li>
+      </ul>
+      <div class="box limit"><div>The files are not shared. The <code>site:</code> storage and a SQLite database of the server are not in the other container. That application needs a network storage, a network database or a shared volume.</div></div>
+    </section>
+
+    <section class="section"><h3>Commands to the platform</h3>
+      <p>Direction given by the owner (2026-12-25): kajenn has commands such as "start a container" and "list the containers", in the section <code>host</code> of <code>_server</code>. The path is <code>/_server/host/</code>. kajenn gives only the command. The operating system, Kubernetes, Nomad or a different platform executes it.</p>
+      <p>The rest of this section is proposed.</p>
+      <div class="table-wrap"><table><caption>The same command on each platform</caption>
+        <tr><th>Command</th><th>Operating system</th><th>Kubernetes</th><th>Nomad</th></tr>
+        <tr><td>Start</td><td>Child process</td><td>Pod with the image</td><td>Job with the image</td></tr>
+        <tr><td>Stop</td><td>End of the process</td><td>Deletion of the pod</td><td>Stop of the job</td></tr>
+        <tr><td>List</td><td>Child processes of kajenn</td><td>Pods created by this server</td><td>Jobs created by this server</td></tr>
+      </table></div>
+      <ul>
+        <li>The commands have two callers: the server, when it starts a remote application of the recipe, and an administrator, through the route. Both use the same code.</li>
+        <li>One class for each platform executes the commands. <code>Spawner</code> is this class today, without the list.</li>
+        <li>The restart after a failure belongs to the platform when the platform has it. For a child process, kajenn does it as today.</li>
+        <li>A command acts only on what this server started. It does not see the other containers of the platform.</li>
+        <li>The code for Kubernetes or Nomad is not in the kajenn core. It is loaded only when the recipe names that platform.</li>
+      </ul>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/server_app/server_sections/applications_section.py:37</code><span class="muted">2026-12-25</span></div><div><code>_server/applications</code> already has <code>add</code>, <code>remove</code>, <code>enable</code>, <code>disable</code> and <code>list</code>. All of them ask for the tag <code>SERVER_ADMIN</code>.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/kbus_mixin.py:600</code><span class="muted">2026-12-25</span></div><div>The server builds the avatar of a kbus call from the tags that the calling process writes in the message. Thus a process can give itself any tag (<a href="https://github.com/kajenn-org/kajenn/issues/58">kajenn-org/kajenn#58</a>).</div></div>
+      <div class="box rule rule-must-not"><div class="box-head"><span class="tag tag-must-not">must-not</span></div><div>The server does not accept a command to the platform from the process of an application. A tag is not sufficient, because the process writes its own tags. The sender of the message, which kbus writes, identifies the process.</div><div class="muted why">If not, each remote application could start any image</div></div>
+    </section>
+
+    <section class="section"><h3>Execution group of a user</h3>
+      <p>Need given by the owner (2026-12-25): a request for <code>sito1.app.acme.com</code> goes to <code>sito1</code>. If the user has the execution group <code>beta</code>, the request goes to <code>sito1_beta</code>. The address does not change.</p>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/server.py:830</code><span class="muted">2026-12-25</span></div><div><code>demux</code> selects the application from the path only. At that point the user is not known.</div></div>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/session/avatar.py:53</code><span class="muted">2026-12-25</span></div><div><code>Avatar.group</code> exists, but it is the group that gives the tags. It is a different thing from the execution group.</div></div>
+      <p>Decided by the owner (2026-12-25): <code>sito1</code> is a remote application made with <code>kajenn-orchestra</code>, which already has the groups. kajenn does not know the execution groups. It has one process for each application, as today.</p>
+      <div class="table-wrap"><table><caption>Path of a request</caption>
+        <tr><th>Application</th><th>Path</th></tr>
+        <tr><td>Simple remote application</td><td>kajenn, then the application</td></tr>
+        <tr><td>Remote application made with kajenn-orchestra</td><td>kajenn, then the commander of <code>sito1</code>, then a worker of the group <code>standard</code> or <code>beta</code></td></tr>
+      </table></div>
+      <ul>
+        <li>The cost is one more process, the commander, and one more kbus hop. Only the applications that need groups have this cost.</li>
+        <li>A group that declares <code>engine_factory</code> has one more process, the template.</li>
+        <li>The light process also decreases the memory of the commander.</li>
+        <li>Each site has its own commander in its own process. Thus more than one site made with kajenn-orchestra can be on the same server.</li>
+        <li>The commander is one for all the groups of a site. Thus the events of the pages can go from one group to the other.</li>
+      </ul>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">kajenn-orchestra origin/develop 5ec2893: src/kajenn_orchestra/spa_app.py:294</code><span class="muted">2026-12-25</span></div><div>A group has its own <code>executable</code>, the Python interpreter. Thus two versions of a site run at the same time. A group has no word for an image, and its kbus is a unix socket.</div></div>
+      <p>These points are necessary before use:</p>
+      <ul>
+        <li>The assignment of a user to a group at the login. <code>kajenn-orchestra</code> has no place that decides it.</li>
+        <li>A test of <code>SpaApplication</code> with <code>spawner="subprocess"</code>. No file of <code>kajenn-orchestra</code> contains the word <code>spawner</code>.</li>
+        <li>The fake parent must also answer <code>state</code> and <code>application_failed</code>. The inspector and the console of <code>kajenn-orchestra</code> read <code>server.applications</code>, which the fake parent refuses. They need a different way.</li>
+        <li>The option <code>max_calls</code> of the remote mount. Its default is 16 requests at the same time for the whole application.</li>
+      </ul>
+    </section>
+
+    <section class="section"><h3>Start of the process</h3>
+      <ol>
+        <li>The spawner starts the process, or the container, with the kbus URL.</li>
+        <li>The process connects and sends its protocol number. The server accepts it, then sends the text of the class, its parameters and the configuration.</li>
+        <li>The process imports the class, builds the application and runs <code>on_startup</code>.</li>
+        <li>The process calls <code>server.joined</code> with its declarations. After that it receives the requests. If <code>on_startup</code> fails, the application is disabled, as in process.</li>
+      </ol>
+      <p>The process always opens the connection. The server never calls the container.</p>
+    </section>
+
+    <section class="section"><h3>Configuration that the process receives</h3>
+      <div class="table-wrap"><table><caption>Sections</caption>
+        <tr><th>Section</th><th>Sent</th></tr>
+        <tr><td><code>site</code>, <code>databases</code>, <code>storage</code>, <code>plugins</code>, <code>openapi</code></td><td>Yes</td></tr>
+        <tr><td><code>server</code></td><td>Yes, without the values that only the main process uses: host, port, session, websocket, kbus certificate and private key</td></tr>
+        <tr><td><code>applications.alfa</code></td><td>Yes, to <code>alfa</code>, without the secret of a login client</td></tr>
+        <tr><td>The other branches of <code>applications</code>, its <code>default</code>, and <code>middleware</code></td><td>No</td></tr>
+      </table></div>
+      <p>The path stays <code>applications.alfa</code>. Thus <code>self.config("parameters.title")</code> does not change.</p>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/auth/mixin.py:114</code><span class="muted">2026-12-25</span></div><div>The process reads today <code>cache_ttl</code> from the <code>_auth</code> branch. The server must send this value separately.</div></div>
+      <p>Tested on 2026-12-25 between two processes: the configuration gives the same values after the rebuild. Classes travel as text, resolvers as resolvers.</p>
+      <ul>
+        <li>A section that is not sent is absent complete: literal values, default values of a resolver and names of variables.</li>
+        <li>All that is in <code>applications.alfa</code> reaches <code>alfa</code>, also a literal secret and the default value of a resolver. Do not write a secret of the server there.</li>
+        <li>Kajenn has no login client per application today. When it has one, its secret must have a place that is not sent.</li>
+        <li>The process loads only the answer to its own request, on the connection that it opened to the server. It refuses a configuration that arrives in another way. With <code>wss</code>, it verifies the certificate of the server first.</li>
+      </ul>
+    </section>
+
+    <section class="section"><h3>Border between the server and the process</h3>
+      <p>The tests of 2026-12-25 on <code>develop</code> showed that each rule is broken today.</p>
+      <ul>
+        <li>The process of an application accepts messages only from the server.</li>
+        <li>The server identifies the process by the sender that kbus writes. It does not use the tags that the process writes.</li>
+        <li>The session cookie of the server does not go to the process. A <code>Set-Cookie</code> of the process with the same name does not go to the browser.</li>
+        <li>The removal of an application cancels its kbus credential. If the process is still connected, the server refuses its messages and closes its streams, also those that are not open yet.</li>
+        <li>The removal runs <code>on_remove</code> on the real application, one time. <code>on_shutdown</code> runs only when the server stops. The server tells the process the reason before it closes the connection.</li>
+        <li>An application can remove only itself. It sends a dedicated kbus message, and the server takes the code from the sender. The server answers first, then removes the application. If the answer is lost, the removal continues and the process does not restart.</li>
+      </ul>
+    </section>
+
+    <section class="section"><h3>Command from one application to another</h3>
+      <figure class="code"><figcaption>python</figcaption><pre><code>await self.server.kbus_call("/beta/total", {"order": 7})</code></pre></figure>
+      <p>The line is the same when <code>alfa</code> and <code>beta</code> are in process or remote. Two remote processes do not talk directly.</p>
+      <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/kbus_mixin.py:569</code><span class="muted">2026-12-25</span></div><div>In the process of an application, a path outside that application already goes to the server.</div></div>
+    </section>
+
+    <section class="section"><h3>Order of the work</h3>
+      <div class="table-wrap"><table><caption>Steps</caption>
+        <tr><th>Step</th><th>Change</th><th>Effect</th></tr>
+        <tr><td>1</td><td><code>kajenn/__init__.py</code> loads each name on first use. <code>from kajenn import X</code> does not change. <code>jwt</code> and <code>genro_storage</code> load when they are used.</td><td>About 4 MiB less in the process of today (measured). The rest of the saving comes with step 5.</td></tr>
+        <tr><td>2</td><td>The border between the server and the process, on the process of today.</td><td>The rules of the border are true. No effect on memory.</td></tr>
+        <tr><td>3</td><td>The configuration travels over kbus. A trial runs one application from start to stop, without <code>config.py</code>. The server sends the path without the mount, and the process has no <code>demux</code>.</td><td>The list of what the fake parent must give, before the code moves.</td></tr>
+        <tr><td>4</td><td>The databases, the threads and the request registry leave <code>BaseServer</code> for a common part. <code>KBusMixin</code> is divided: the start of the processes stays in the server, the reception of the requests becomes a separate part.</td><td>One copy of the code for the server and the fake parent.</td></tr>
+        <tr><td>5</td><td>The fake parent and the new start command replace <code>kajenn serve --role</code>. They follow the contract for the two cases. The spawner is still <code>subprocess</code>.</td><td>Import cost from 42 MiB (no resolver in the configuration) to 50 MiB (with a resolver and storage). The modules of the other applications are not imported.</td></tr>
+        <tr><td>6</td><td>Test in CI: the same process in a second container, with a different image, without <code>config.py</code> and without the files of the server. The test starts the container.</td><td>Proof that the contract is sufficient, before a container spawner exists. The memory is measured there, on Linux.</td></tr>
+        <tr><td>7</td><td>The spawner that starts a container from the recipe.</td><td>The image is declared in the recipe. The process does not change.</td></tr>
+      </table></div>
+      <p>The fake parent is <code>RemoteParent</code>, the common part is <code>ApplicationParent</code>, and the command is <code>python -m kajenn.remote</code> (owner, 2026-12-25). Steps 1 to 5 are complete on the branch <code>exp/198-light-remote-process</code>. A minimal process uses 38.4 MiB, and 51.3 before (macOS, median of 7 pairs).</p>
+    </section>
+  </section><section class="part decisions"><h2>Decisions</h2>
+    <div class="box decision decision-decided" id="d-config-source"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-config-source</span></div><div class="question">How does the process receive its configuration?</div><ol class="options"><li id="d-config-source-server" class="chosen"><b>The main process sends it over kbus</b>
+        <ul>
+          <li>The process does not execute <code>config.py</code> and does not import the other applications.</li>
+          <li>Necessary for a different image, which contains no <code>config.py</code>.</li>
+          <li>The class must be in a module that Python can import, not in <code>config.py</code>.</li>
+        </ul>
+      </li><li id="d-config-source-file"><b>The process reads config.py and keeps its part</b>
+        <ul>
+          <li>The class can be in <code>config.py</code>.</li>
+          <li>The process imports all the applications and uses more memory.</li>
+        </ul>
+      </li></ol><div class="choice"><b>Choice: The main process sends it over kbus</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
+    <div class="box decision decision-decided" id="d-session"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-session</span></div><div class="question">Does the remote application get the session of the server?</div><ol class="options"><li id="d-session-none" class="chosen"><b>No: request.session stays None</b>
+        <p>A SPA application uses its connection. A different application uses a token. This is a declared difference from the in-process case.</p>
+      </li><li id="d-session-travels"><b>Yes: the session travels with the request</b>
+        <p>Chosen first on 2026-12-25, then replaced on the same day.</p>
+      </li></ol><div class="choice"><b>Choice: No: request.session stays None</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
+    <div class="box decision decision-decided" id="d-other-applications"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-other-applications</span></div><div class="question">What does <code>self.server.applications</code> give to an application?</div><ol class="options"><li id="d-other-applications-error" class="chosen"><b>An error that names kbus_call</b>
+        <p>The same line works in process. The error says what to use in its place.</p>
+      </li><li id="d-other-applications-none"><b>Only the application itself, as today</b>
+        <p>The difference from the in-process case gives no message.</p>
+      </li></ol><div class="choice"><b>Choice: An error that names kbus_call</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
+    <div class="box decision decision-decided" id="d-image"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-image</span></div><div class="question">Is a different image for an application part of this design?</div><ol class="options"><li id="d-image-now" class="chosen"><b>Yes: the process is designed for it from the start</b></li><li id="d-image-later"><b>No: separate work after the light process</b></li></ol><div class="choice"><b>Choice: Yes: the process is designed for it from the start</b><span class="muted"> (GP, 2026-12-25)</span><div>If not, the solution risks an immediate change.</div></div></div>
+
+    <div class="box decision decision-decided" id="d-container-owner"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-container-owner</span></div><div class="question">Who keeps the container of an application in execution: first start, restart and replacement? Constraint of the owner, 2026-12-25: kajenn does not depend on Flux or on another platform. One server can use the two options together.</div><ol class="options"><li id="d-container-owner-outside"><b>Something else: a platform, Docker Compose, systemd or a person</b>
+        <ul>
+          <li>The server waits for the connection and needs no permission on the platform.</li>
+          <li>The credential is stable and comes from the configuration.</li>
+          <li>The server refuses the commands to start and stop that container. The list gives the state of its connection.</li>
+          <li>A trial with two pods already works in this way, with the process of today.</li>
+        </ul>
+      </li><li id="d-container-owner-kajenn"><b>kajenn, with a command that each platform executes in its own way</b>
+        <ul>
+          <li>Direction given by the owner on 2026-12-25. The image is in the recipe, in one place.</li>
+          <li>An application can be added to a running server.</li>
+          <li>The code for that platform is necessary first. It is in a separate package that the recipe names, not in kajenn. The server needs the permission to create containers, limited to its own applications.</li>
+        </ul>
+      </li><li id="d-container-owner-both" class="chosen"><b>The two, also on the same server</b></li></ol><div class="choice"><b>Choice: The two, also on the same server</b><span class="muted"> (GP, 2026-12-25)</span><div>The first use has containers prepared by Flux. This work comes after the light process.</div></div></div>
+
+    <div class="box decision decision-decided" id="d-kbus-times"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-kbus-times</span></div><div class="question">Is the time after which kbus closes a connection that does not answer fixed?</div><ol class="options"><li id="d-kbus-times-configurable" class="chosen"><b>No: it is a parameter of kbus, set in the recipe of kajenn</b>
+        <p>Today the total is 50 seconds: 20 between two checks, 20 for the answer and 10 to close. During this time a frozen container keeps its name, and its replacement cannot connect. The names of the parameters are not decided. The defaults do not change, because a short time also disconnects a process that is only busy.</p>
+      </li><li id="d-kbus-times-fixed"><b>Yes, as today</b></li></ol><div class="choice"><b>Choice: No: it is a parameter of kbus, set in the recipe of kajenn</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
+    <div class="box decision decision-proposed" id="d-removal-lasts"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-removal-lasts</span></div><div class="question">How long does the removal of an application last?</div><ol class="options"><li id="d-removal-lasts-restart"><b>Until the server restarts, as today</b>
+        <p>Proposed. After the restart, the recipe decides again. This is the same for an application in process and for a container that the platform keeps in execution. A restart of the container only does not bring the application back.</p>
+      </li><li id="d-removal-lasts-stored"><b>Also after the restart</b>
+        <p>It needs a permanent register of the removals and a command to enable the application again.</p>
+      </li></ol></div>
+
+    <div class="box decision decision-decided" id="d-command-path"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-command-path</span></div><div class="question">Where are the commands to the platform?</div><ol class="options"><li id="d-command-path-server" class="chosen"><b>In the section host of _server: /_server/host/</b>
+        <ul>
+          <li><code>_server</code> is always present, and the server needs these commands at boot to start the applications.</li>
+          <li>The permission on the platform is in the process that receives the public requests.</li>
+        </ul>
+      </li><li id="d-command-path-host"><b>In a separate application, _host</b>
+        <ul>
+          <li>It is present only where it is necessary. It could later run in its own container, the only one with the permission on the platform.</li>
+          <li>It must be ready before the other remote applications. The server needs a different way to start it.</li>
+        </ul>
+      </li></ol><div class="choice"><b>Choice: In the section host of _server: /_server/host/</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
+    <div class="box decision decision-decided" id="d-execution-group"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-execution-group</span></div><div class="question">Who sends a user of the execution group <code>beta</code> to a different process?</div><ol class="options"><li id="d-execution-group-orchestra" class="chosen"><b>kajenn-orchestra, inside the application</b>
+        <ul>
+          <li>kajenn stays simple, with one process for each application.</li>
+          <li>One more process and one more hop, only for the applications that need groups.</li>
+        </ul>
+      </li><li id="d-execution-group-kajenn"><b>kajenn, with more than one process for an application</b>
+        <ul>
+          <li>One process and one hop less.</li>
+          <li>kajenn must select the process after the login and remember it. It must also send the page events from one process to the other. kajenn-orchestra already has a large part of this.</li>
+        </ul>
+      </li></ol><div class="choice"><b>Choice: kajenn-orchestra, inside the application</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
+    <div class="box decision decision-proposed" id="d-platform-place"><div class="box-head"><span class="tag tag-proposed">proposed</span><span class="muted">d-platform-place</span></div><div class="question">Where does the recipe say which platform executes the commands of <code>/_server/host/</code>?</div><ol class="options"><li id="d-platform-place-server"><b>One time, in the configuration of the server</b>
+        <p>Proposed. The same recipe runs on a different platform with one changed value. An application with <code>spawner="subprocess"</code> is a child process. An application with an image is started by that platform. The two together are an error at boot. Without the two, the application stays in process.</p>
+      </li><li id="d-platform-place-application"><b>On each application, with the value of spawner</b>
+        <p>One server can use child processes and containers together. A change of platform changes each application.</p>
+      </li></ol></div>
+
+    <div class="box decision decision-decided" id="d-environment"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-environment</span></div><div class="question">Which environment variables does a child process receive? Today it inherits all of them, with the secrets of the server.</div><ol class="options"><li id="d-environment-declared" class="chosen"><b>The variables of the system, the variables that its configuration reads, and the names listed in the recipe</b>
+        <p>The list is for the code and the libraries that read <code>os.environ</code>. The word in the recipe is <code>environment_names</code> (owner, 2026-12-25).</p>
+      </li><li id="d-environment-all"><b>All of them, as today</b>
+        <p>Nothing breaks. The application can read the secrets of the server.</p>
+      </li></ol><div class="choice"><b>Choice: The variables of the system, the variables that its configuration reads, and the names listed in the recipe</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
+    <div class="box decision decision-decided" id="d-shared-sections"><div class="box-head"><span class="tag tag-decided">decided</span><span class="muted">d-shared-sections</span></div><div class="question">Which values of the shared sections does an application receive? Today it receives the key of the storage and the address of each database of the server, also when it does not use them.</div><ol class="options"><li id="d-shared-sections-all" class="chosen"><b>All of them, complete</b>
+        <p>The value of <code>spawner</code> is sufficient. A literal secret or a default value in <code>storage</code> or <code>databases</code> reaches each remote application.</p>
+      </li><li id="d-shared-sections-named"><b>Only the ones that the recipe names for that application</b>
+        <p>A secret reaches only the application that needs it. The recipe must name them for each remote application that uses them.</p>
+      </li></ol><div class="choice"><b>Choice: All of them, complete</b><span class="muted"> (GP, 2026-12-25)</span></div></div>
+
+    <div class="box decision decision-open" id="d-foreign-applications"><div class="box-head"><span class="tag tag-open">open</span><span class="muted">d-foreign-applications</span></div><div class="question">Applications not written with kajenn (WSGI, or ASGI such as Django) do not use <code>self.server</code>. Do they get a process with kbus only?</div><ol class="options"><li id="d-foreign-applications-separate"><b>Yes, as separate work after this proposal</b>
+        <p>Proposed. The part that receives the requests from kbus is separate from the fake parent, thus it can be used again.</p>
+      </li><li id="d-foreign-applications-no"><b>No</b></li></ol></div>
+  </section><section class="part consequences"><h2>Consequences</h2>
+    <ul>
+      <li><a href="https://github.com/kajenn-org/kajenn/issues/58">kajenn-org/kajenn#58</a> already names a container spawner with the image fixed by digest. <a href="https://github.com/kajenn-org/kajenn/issues/187">kajenn-org/kajenn#187</a> asks for the start of pods from kajenn.</li>
+      <li>The test <code>test_the_external_process_sees_the_whole_configuration</code> in <code>tests/core/test_external_application.py</code> states the opposite rule. It must change.</li>
+      <li>The tests of <code>tests/core/test_external_parity.py</code> compare the two cases and must stay green. They need new cases for <code>send_message</code> and the broadcast.</li>
+      <li>The recipes of these two test files define the application class in <code>config.py</code>. With the option <a class="ref" href="#d-config-source-server">d-config-source-server</a> those classes must move to a module.</li>
+      <li>With the same option, <a href="https://github.com/kajenn-org/kajenn/issues/146">kajenn-org/kajenn#146</a> gets one condition: the class is in a module that Python can import.</li>
+      <li>One <code>demux</code> for each request removes the double rule found in <a href="https://github.com/kajenn-org/kajenn/issues/197">kajenn-org/kajenn#197</a>.</li>
+      <li>Until the review of the tasks, a task that a remote application starts can fail. In one run, 10 of 20 tasks failed because the main process took them.</li>
+    </ul>
+  </section><section class="part related"><h2>Related documents</h2><ul>
+    <li><a href="../proposal/application-identity.html">proposal/application-identity</a> — Identity, avatar and tags of the applications</li>
+  </ul></section></main></body></html>

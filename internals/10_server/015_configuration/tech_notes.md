@@ -77,10 +77,9 @@ materializes its role's projection. Half superseded: the `Projection` object was
 removed, and the CLI ratification (SPECIFICATION.md:817) records the
 consequence — `--role`/`--app` lost their meaning with it. So D15's *principle*
 stands and its *mechanism* is gone; do not go looking for `Projection`.
-`--role` exists again with another meaning: `kajenn serve <source> --role
-application:<code>` runs the dedicated process of one application declared with
-`spawner` (`__main__.py:776`, started by `SubprocessSpawner` at `spawner.py:117`).
-`--app` does not exist.
+Neither option exists. The dedicated process of an application declared with
+`spawner` is `python -m kajenn.remote`: the server sends it the part of the
+configuration it can read (`config/transport.py`).
 
 **D23** (SPECIFICATION.md:418-419) — the live-config architecture parked as a
 future macro. This is what §6 of the design builds on, and the reason §6 is

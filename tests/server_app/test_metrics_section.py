@@ -33,6 +33,7 @@ from prometheus_client.parser import text_string_to_metric_families
 from kajenn import AsgiServer, RoutedApplication
 from tests.conftest import start_server
 from tests.storage_support import add_user, auth_application, issue_token
+from tests.external_site import write_site
 
 SERVER_FAMILIES = {
     "kajenn_build_info",
@@ -313,7 +314,7 @@ async def running(config: str):
 
 async def test_a_spawned_application_appears_through_the_forwarding(tmp_path) -> None:
     config = tmp_path / "config.py"
-    config.write_text(RECIPE)
+    write_site(config, RECIPE)
     async with running(str(config)) as server:
         families = await read_families(server)
     assert families["billing_invoices"][0].labels == {"app": "billing"}
@@ -324,7 +325,7 @@ async def test_a_spawned_application_appears_through_the_forwarding(tmp_path) ->
 
 async def test_a_spawned_application_whose_hook_raises_is_left_out(tmp_path) -> None:
     config = tmp_path / "config.py"
-    config.write_text(RECIPE)
+    write_site(config, RECIPE)
     async with running(str(config)) as server:
         families = await read_families(server)
     apps = {sample.labels["app"] for samples in families.values() for sample in samples}

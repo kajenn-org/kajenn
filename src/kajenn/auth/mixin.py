@@ -30,8 +30,8 @@ Both answer ``{identity, group, tags, data, valid_until}``, which becomes an
 ``Avatar``: a new object at every request, whose ``data`` a handler may write
 for that request only. The answers share one cache, kept ``credential_cache_ttl``
 seconds: the ``cache_ttl`` of the mounted ``_auth`` application. An
-application's dedicated process does not mount it and reads the ``cache_ttl``
-of the ``_auth`` element of its own recipe; ``DEFAULT_CREDENTIAL_CACHE_TTL``
+application's dedicated process does not mount it and uses the ``cache_ttl``
+the server sends with the configuration; ``DEFAULT_CREDENTIAL_CACHE_TTL``
 applies when neither gives a value.
 ``forget_credential`` and ``forget_all_credentials`` empty it; a status or a
 tag changed in the store reaches a live session within that time, at once
@@ -47,7 +47,7 @@ scope when the execution point runs.
 
 A server that does not mount ``_auth`` does not authenticate: a presented
 credential raises ``HTTPUnauthorized`` with no bus call, and a session gives
-no avatar. In an application's dedicated process (``kbus_role``) the ``_auth``
+no avatar. In the process of a remote application (``RemoteParent``) the ``_auth``
 application lives in the server process: every question goes there over the
 bus, and a server without ``_auth`` answers 404, which is ``HTTPUnauthorized``.
 """
@@ -90,32 +90,21 @@ class AuthMixin:
 
     @property
     def _authenticates(self) -> bool:
-        """Whether this process can ask an authentication application.
-
-        True when ``_auth`` is mounted here, and in an application's dedicated
-        process, whose questions go to the server process.
-        """
-        return AUTHENTICATION_CODE in self.applications or self.kbus_role is not None
+        """Whether there is an authentication application to ask: ``_auth`` is mounted here."""
+        return AUTHENTICATION_CODE in self.applications
 
     @property
     def credential_cache_ttl(self) -> float:
         """Seconds an answer stays cached; ``0`` disables the cache.
 
-        The ``cache_ttl`` of the mounted ``_auth`` application. A process that
-        does not mount it — an application's dedicated process — reads the
-        ``cache_ttl`` attribute of the ``_auth`` element of its own recipe;
-        ``DEFAULT_CREDENTIAL_CACHE_TTL`` when neither gives a value.
+        The ``cache_ttl`` of the mounted ``_auth`` application,
+        ``DEFAULT_CREDENTIAL_CACHE_TTL`` without one.
         """
         application = self.applications.get(AUTHENTICATION_CODE)
-        if application is not None:
-            ttl: float = application.cache_ttl
-            return ttl
-        handler = getattr(self, "config", None)
-        node = None if handler is None else handler.node(f"applications.{AUTHENTICATION_CODE}")
-        if node is None:
+        if application is None:
             return DEFAULT_CREDENTIAL_CACHE_TTL
-        declared: float = handler.open_attrs(node).get("cache_ttl", DEFAULT_CREDENTIAL_CACHE_TTL)
-        return declared
+        ttl: float = application.cache_ttl
+        return ttl
 
     async def authenticate_credential(self, credential: str, channel: str) -> Avatar:
         """Verify ``credential`` with ``/_auth/authenticate``; cache the answer by TTL.

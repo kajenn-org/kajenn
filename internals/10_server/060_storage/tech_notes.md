@@ -6,7 +6,7 @@
 
 `StorageMixin` refuses a built `StorageManager` passed as `storage=`: the test
 `test_a_built_manager_is_not_a_configuration_value` expects a raise, and
-`_build_storage` hands the value to `configure()` as a mount list
+`build_storage` hands the value to `configure()` as a mount list
 (storage_mixin.py:95-109). Two docstrings still describe the earlier behaviour:
 
 - the module docstring, storage_mixin.py:27: "a ``StorageManager`` instance → adopted as-is";

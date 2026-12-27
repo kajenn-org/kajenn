@@ -1,0 +1,34 @@
+# One server and the application "shop", each in a container of its own.
+#
+# Beside this file:
+#   config.py                 the recipe of the server
+#   certs/tls.crt, tls.key    the certificate of the server, for the name "server"
+#   authority/ca.pem          the authority of that certificate
+#   server-secrets/shop       the credential of "shop", the copy of the server
+#   shop-secret/credential    the same credential, the copy of the application
+services:
+  server:
+    image: ${KAJENN_SERVER_IMAGE}
+    restart: always
+    ports:
+      - "${SITE_PORT:-8080}:8080"
+    volumes:
+      - ./config.py:/app/config.py:ro
+      - ./certs:/certs:ro
+      # A folder, never the file: a container does not see a file that is
+      # replaced on the host when the file itself is mounted.
+      - ./server-secrets:/secrets:ro
+
+  shop:
+    image: ${KAJENN_APPLICATION_IMAGE}
+    command: ["--wait"]
+    # The process ends with code 0 when it loses the server: "on-failure" does
+    # not start it again.
+    restart: always
+    environment:
+      KAJENN_KBUS_PARENT: wss://shop@server:9443/kbus
+      KAJENN_KBUS_OPTIONS: '{"cafile": "/certs/ca.pem"}'
+      KAJENN_WORKER_CREDENTIAL_FILE: /secret/credential
+    volumes:
+      - ./authority:/certs:ro
+      - ./shop-secret:/secret:ro

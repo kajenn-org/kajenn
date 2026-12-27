@@ -6,7 +6,7 @@ Thank you for your interest in contributing to kajenn!
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/genropy/genro-asgi.git
+   git clone https://github.com/kajenn-org/kajenn.git
    cd kajenn
    ```
 
@@ -31,9 +31,9 @@ Thank you for your interest in contributing to kajenn!
 - Check existing issues and PRs to avoid duplicate work
 - For large changes, open an issue first to discuss the approach
 - Keep changes focused - one feature/fix per PR
-- This repository starts from a ratified design specification
-  (`SPECIFICATION.md`) — implementation should follow it, not diverge
-  from it without discussion
+- This repository starts from a design specification (`SPECIFICATION.md`) with a
+  log of ratified decisions — implementation should follow them, not diverge
+  from them without discussion
 
 ### Code Style
 

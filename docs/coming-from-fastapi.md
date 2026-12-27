@@ -84,8 +84,8 @@ FastAPI answers **422** when a request is well formed but its values fail
 validation. kajenn reads HTTP strictly: every failure the core judges — a body
 that is not what its content type declares, a malformed form, arguments that do
 not fit the signature, a value pydantic rejects — answers **400**, and a content
-type it cannot decode answers **415**. The core never produces 422: that code
-belongs to the handler, for a domain rule it decides itself.
+type it cannot decode answers **415**. By default the core does not produce 422: that
+code belongs to the handler, for a domain rule it decides itself.
 
 An application that serves clients expecting the FastAPI convention declares it
 in the recipe that mounts it, with `app.request(error_codes="fastapi")`. Only

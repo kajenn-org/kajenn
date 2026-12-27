@@ -1,21 +1,35 @@
 # Lifecycle and shutdown
 
-Application `on_startup` hooks run in registration order; `on_shutdown` hooks
-run in reverse. Either hook may be synchronous or asynchronous. Synchronous
-hooks run directly on the event-loop thread, so keep them short or explicitly
-offload blocking work. Ordinary hook exceptions are logged and the sequence
-continues. Raise `kajenn.lifespan.FatalBootError` from startup when a missing
-prerequisite must prevent the server from starting.
+`AsgiServer` starts every application in a task of its own: the applications do
+not wait for each other, and the server accepts requests before they are all
+ready. Until its `on_startup` returns, an application answers 503 with
+`Retry-After`. An application that needs another one must not rely on the order
+of registration. `on_shutdown` hooks run one at a time, in reverse order of
+registration.
+
+Either hook may be synchronous or asynchronous. Synchronous hooks run directly on
+the event-loop thread, so keep them short or explicitly offload blocking work.
+
+An `on_startup` that raises is logged and leaves its application disabled: its
+mount goes on answering 503, the other applications and the server are not
+affected. This holds for `kajenn.lifespan.FatalBootError` too. An exception of an
+`on_shutdown` is logged and the next hook runs.
+
+An application that cannot work without a prerequisite gives up with
+`await self.server.application_failed(self)`: the server removes it and its mount
+answers 404. When the application is `mandatory`, only `_server` and `_auth`
+answer after that; every other application answers 503:
 
 ```python
 from kajenn import RoutedApplication
-from kajenn.lifespan import FatalBootError
 
 
 class Catalog(RoutedApplication):
+    mandatory = True
+
     async def on_startup(self):
         if self.config("parameters.catalog_url", default=None) is None:
-            raise FatalBootError("Configure parameters.catalog_url")
+            await self.server.application_failed(self)
 
     async def on_shutdown(self):
         pass  # close application-owned resources here
@@ -23,6 +37,15 @@ class Catalog(RoutedApplication):
 
 This is a hook fragment, not a running catalog service. Supply its configuration
 and routes before serving it.
+
+A database handler whose `open()` fails is an error of the server itself, a
+`FatalBootError`: the startup fails and the process ends. With
+`cfg.server(abort_on_fatal_boot_error=False)` the process stays up and only
+`_server` and `_auth` answer.
+
+`on_remove` runs, in place of `on_shutdown`, when an application is removed from a
+running server. See [Mounting
+applications](applications.md#adding-and-removing-applications-on-a-running-server).
 
 ## Admission and draining
 
@@ -36,8 +59,8 @@ in-flight registered requests, then runs the application hooks.
 
 The signal handlers belong to `UvicornServer`, which `serve()` builds. Under
 uvicorn's own `--reload` the child process does not build one, so there the
-state turn is not guaranteed — the reload mode is for stateless single-process
-development.
+state turn is not guaranteed, and `shutdown_timeout_seconds` is not applied — the
+reload mode is for stateless single-process development.
 The registry drain has its own finite timeout. Requests reaching core HTTP
 dispatch while not running receive 503 with `Retry-After` and are not registered.
 Middleware that answers on its own can still answer before that gate.

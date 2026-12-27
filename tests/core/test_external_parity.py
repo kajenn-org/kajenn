@@ -37,6 +37,7 @@ from kajenn.exceptions import KBusCallError
 from kajenn.wsx import WsxEnvelope
 
 from tests.storage_support import add_user
+from tests.external_site import write_site
 
 from .test_external_application import running
 
@@ -175,7 +176,7 @@ async def in_both(tmp_path, scenario: Scenario, *, body: str = "pass") -> tuple[
         folder = tmp_path / name
         folder.mkdir()
         path = folder / "config.py"
-        path.write_text(RECIPE.replace("DECLARATION", declaration).replace("BODY", body))
+        write_site(path, RECIPE.replace("DECLARATION", declaration).replace("BODY", body))
         async with running(str(path)) as server:
             results.append(await scenario(server))
     return results[0], results[1]

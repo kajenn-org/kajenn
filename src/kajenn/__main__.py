@@ -269,7 +269,6 @@ class ServerLauncher:
         self.port = options.port
         self.reload = options.reload
         self.debug = options.debug
-        self.role = getattr(options, "role", None)
         if not (self.is_quickstart or self.is_template or self.is_config_path):
             self.adopt_registered(self.source)
 
@@ -449,8 +448,6 @@ class ServerLauncher:
         if self.is_config_path:
             config_path = Path(self.resolved_source).resolve()
             self.ensure_importable(config_path.parent)
-            if self.role is not None:
-                return AsgiServer(config=str(config_path), role=self.role)
             return AsgiServer(config=str(config_path), **self.constructor_kwargs)
         raise CliError(
             f"cannot serve {self.resolved_source!r}: not an existing config.py path, "
@@ -514,9 +511,6 @@ class ServerLauncher:
     def run(self) -> int:
         """Boot the server (blocking), filing the card and the pid first."""
         server = self.build_server()
-        if self.role is not None:
-            asyncio.run(server.run_role())
-            return 0
         self.adopt_site_identity(server)
         if self.name:
             self.registry.save(self.name, self.entry)
@@ -785,7 +779,6 @@ class Cli:
             help="declare the server runs in debug mode (optional comma-separated parameters)",
         )
         serve.add_argument("--name", help="register the server under this name")
-        serve.add_argument("--role", help="play one role of the configuration: application:<code>")
         serve.set_defaults(handler=self.serve)
 
         configure = commands.add_parser(

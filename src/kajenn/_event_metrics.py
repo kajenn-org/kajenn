@@ -40,6 +40,12 @@ Who counts what:
   ``lost`` (its kbus member disconnected), ``unresponsive`` (it did not
   confirm ``forget_credentials`` in time). A process that ended before it
   joined is also a start failure.
+- losses of processes that a platform starts (``spawner="prepared"``):
+  ``KBusMixin`` when a joined process leaves or is disconnected, by cause —
+  ``lost`` (its kbus member disconnected), ``unresponsive`` (it did not confirm
+  ``forget_credentials`` in time), ``credential_changed`` and
+  ``credential_missing`` (the server disconnected it). The server restarts
+  nothing: a loss is not a restart.
 - kbus timeouts: ``RemoteApplication.remote_call`` (``remote_call``),
   ``RemoteApplication.__call__`` (``http_forward``, answered 503) and
   ``KBusMixin.forget_credentials_everywhere`` (``forget_credentials``).
@@ -87,6 +93,11 @@ class EventMetrics:
             "kajenn_spawned_process_restarts",
             "Relaunches of the process of a spawned application, per application and cause.",
             ["application", "cause"], registry=None)
+        self._losses = Counter(
+            "kajenn_prepared_process_losses",
+            "Joined processes of a prepared application that left or were disconnected, "
+            "per application and cause.",
+            ["application", "cause"], registry=None)
         self._start_failures = Counter(
             "kajenn_spawned_process_start_failures",
             "Processes of a spawned application that ended before they joined.",
@@ -128,6 +139,10 @@ class EventMetrics:
         """Count one relaunch of ``application``'s process for ``cause``."""
         self._restarts.labels(application, cause).inc()
 
+    def record_loss(self, application: str, cause: str) -> None:
+        """Count one joined process of the prepared ``application`` lost for ``cause``."""
+        self._losses.labels(application, cause).inc()
+
     def record_start_failure(self, application: str) -> None:
         """Count one process of ``application`` that ended before it joined."""
         self._start_failures.labels(application).inc()
@@ -146,6 +161,6 @@ class EventMetrics:
                 for metric in (self._credential_checks, self._wsx_messages,
                                self._wsx_duration, self._websockets_opened,
                                self._websockets_live, self._sessions_created,
-                               self._restarts, self._start_failures,
+                               self._restarts, self._losses, self._start_failures,
                                self._kbus_timeouts, self._fatal_boot_errors)
                 for family in metric.collect()]

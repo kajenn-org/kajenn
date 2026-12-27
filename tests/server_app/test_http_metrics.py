@@ -38,6 +38,7 @@ from kajenn.exceptions import Redirect
 from kajenn.streaming import StreamingResponse
 from tests.conftest import call, exchange, json_body, read_samples, running, start_server, value
 from tests.storage_support import auth_application
+from tests.external_site import write_site
 
 
 class Orders(RoutedApplication):
@@ -167,7 +168,7 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 
 async def test_a_spawned_application_counts_with_the_route_of_its_process(tmp_path) -> None:
     config = tmp_path / "config.py"
-    config.write_text(RECIPE)
+    write_site(config, RECIPE)
     async with running(str(config)) as server:
         for number in ("7", "8"):
             assert (await call(server, "GET", f"/billing/invoice/{number}"))["status"] == 200
@@ -183,7 +184,7 @@ async def test_a_spawned_application_counts_with_the_route_of_its_process(tmp_pa
 
 async def test_a_wsk_request_to_a_spawned_application_counts_its_route(tmp_path) -> None:
     config = tmp_path / "config.py"
-    config.write_text(RECIPE)
+    write_site(config, RECIPE)
     async with running(str(config)) as server:
         body, headers = json_body({})
         answer = await call(server, "WSK", "/billing/invoice/9", body, headers)

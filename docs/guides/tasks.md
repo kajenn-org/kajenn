@@ -133,7 +133,8 @@ holds the tag; the server verifies it through the
 [authentication application](authentication.md), which the site must mount:
 
 
-- schedule side: `list`, `create`, `enable`, `disable`, `run_now`, `logs`.
+- schedule side: `list`, `create`, `update`, `delete`, `enable`, `disable`,
+  `run_now`, `logs`.
 - spool side: `spool_list`, `progress`, `cancel`, `result`.
 
 ## How to verify it
@@ -176,6 +177,5 @@ Without the credential those paths answer 401.
   `server.tasks.publish_progress(task_id, data)` is synchronous. Called from an
   `async` task handler, its spool write runs on the event loop and blocks it;
   when the loop runs in a thread other than the one that built the server, the
-  write fails with `TypeError`. Called from a sync handler (a pool thread), the
-  live event goes through the hub's `asyncio.Queue`, which is not thread-safe,
-  so a subscriber of the MCP push stream may not be woken.
+  write fails with `TypeError`. A sync handler (a pool thread) can call it
+  freely: the live event is delivered on the event loop.

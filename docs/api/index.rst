@@ -18,4 +18,5 @@ base server application by subsystem; private implementation helpers are not an 
    storage
    plugins
    websocket
+   spa
    server-app

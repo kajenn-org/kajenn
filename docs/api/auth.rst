@@ -5,7 +5,9 @@ Two packages. ``kajenn.auth`` is the server side: the auth mixin asks the
 application mounted with code ``_auth`` for the identity of a presented
 credential and of a session, and caches the answers. ``kajenn.auth_app`` is the
 authentication application: ``AuthApplicationBase``, its login methods, its
-management sections and the store of users, groups, tags and tokens.
+management sections and the store of users, groups, tags and tokens. Its optional
+browser pages, ``kajenn.auth_app.ui``, need the ``auth-ui`` extra and are not
+listed here; see :doc:`../guides/authentication`.
 
 Server side
 -----------

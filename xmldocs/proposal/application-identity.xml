@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<proposal id="proposal/application-identity" title="Identity, avatar and tags of the applications" date="2026-12-25" lang="en" author="Giovanni Porcari" status="draft">
+
+  <problem>
+    <p>One server holds more than one application. The users and the tags are the same for all of them. The applications do not have their own view of a person.</p>
+    <p>This document keeps the rules that the owner gave on 2026-12-25. The design is still to be made.</p>
+  </problem>
+
+  <current>
+    <fact source="src/kajenn/spa_transport.py:49" method="read" verified="2026-12-25"><c>SpaApplicationBase</c> has no cookie of its own. It keeps the connection id in the session of the server.</fact>
+    <fact source="src/kajenn/routed_application.py:497" method="read" verified="2026-12-25"><c>server.authenticate(scope)</c> does not receive the application. The avatar has all the tags of the user.</fact>
+    <fact source="src/kajenn/auth/mixin.py:239" method="read" verified="2026-12-25">The avatar of a session request is written on the one root slot of the session.</fact>
+    <fact source="src/kajenn/wsx.py:273" method="read" verified="2026-12-25">A WSX socket gets its avatar when it opens, before the application of each message is known.</fact>
+    <fact source="src/kajenn/auth_app/auth_app.py:753" method="read" verified="2026-12-25">A tag record has an <c>owner</c>, the application that declared it. The code of a tag is unique in the store.</fact>
+    <fact source="src/kajenn/auth_app/auth_app.py:614" method="read" verified="2026-12-25"><c>_auth</c> reads <c>self.server.applications</c> at startup and subscribes to <c>self.server.application_nodes</c>.</fact>
+    <fact source="src/kajenn/auth_app/auth_app.py:323" method="read" verified="2026-12-25">The management is in four sections: <c>users</c>, <c>groups</c>, <c>tags</c> and <c>tokens</c>. They write directly to the store of <c>_auth</c>.</fact>
+  </current>
+
+  <solution>
+    <section title="Rules given by the owner (2026-12-25)">
+      <list>
+        <item>The session and its cookie belong to the server. A SPA application looks only at its own connection cookie, and it holds the register of users, connections and pages.</item>
+        <item>A person proves the identity one time. After that, every application knows who the person is.</item>
+        <item>An application accepts a person who has tags of that application. If necessary, it asks only for its additional login data, for example the site or the office.</item>
+        <item>There is one avatar for each application.</item>
+        <item>The management of users and tags is for the SPA applications. The other applications can have tokens.</item>
+        <item>With Keycloak, each application is a separate client.</item>
+        <item><c>_auth</c> needs a review. The authentication can stay in the server. The part with the GUI, which manages the users and the tags, could be detached.</item>
+      </list>
+    </section>
+    <section title="Proposed, not decided">
+      <list>
+        <item>The session of the server keeps only the identity. The avatar of a person is in the connection of the SPA application.</item>
+        <item>The request to <c>_auth</c> for the tags names the application, and the answer has only the tags of that application.</item>
+        <item>A command from one application to another carries the identity. The avatar for the destination is built there.</item>
+        <item>The register of the pages stays in the SPA application. The server has no index of the pages.</item>
+      </list>
+    </section>
+  </solution>
+
+  <decisions>
+    <decision id="d-no-tags" status="open">
+      <question>A known person opens an application and has no tags of that application. What does the person find?</question>
+      <option id="d-no-tags-guest" title="The person enters as a guest">
+        <p>The application shows only its public part. It knows the person and can offer a request for access.</p>
+      </option>
+      <option id="d-no-tags-refused" title="The person is refused">
+        <p>The person sees less than an unknown visitor, who can open the public pages.</p>
+      </option>
+    </decision>
+  </decisions>
+
+  <related>
+    <doc id="proposal/remote-application-process">The light process of a remote application</doc>
+  </related>
+</proposal>

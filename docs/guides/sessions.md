@@ -47,7 +47,9 @@ One store ships with kajenn: **`MemorySessionStore`** — sessions live in
 the process. Simple, fast, lost on restart (but see the shutdown snapshot
 below). A custom backend is named as a CLASS — `session_store=MyStore`, or
 `(MyStore, {...})` with its own parameters — and the server builds it; in a
-recipe the same thing is `server.session(store_class=MyStore)`. It either
+recipe the same thing is `server.session(store_class=MyStore)`. A `ttl`
+(`session_ttl` in the shortcut form) reaches the class as its `default_ttl`
+parameter; a class that does not take it fails at boot. The class either
 subclasses `SessionStore` or implements every method `SessionStore` declares.
 `SessionStore` gives `save_snapshot` and `load_snapshot` default bodies that
 do nothing and return `0`: a store that persists on its own (a database,

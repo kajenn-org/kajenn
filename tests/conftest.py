@@ -50,6 +50,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable
@@ -58,7 +60,7 @@ import pytest
 from genro_toolbox.smartasync import set_sync
 from prometheus_client.parser import text_string_to_metric_families
 
-from kajenn import AsgiServer
+from kajenn import AsgiServer, spawner
 from kajenn.config import HOME_ENV
 from kajenn.types import Message, Scope
 from tests.storage_support import add_user, issue_token
@@ -81,6 +83,34 @@ def kajenn_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home.mkdir()
     monkeypatch.setenv(HOME_ENV, str(home))
     return home
+
+
+#: The variable that makes coverage start in a child process.
+COVERAGE_VARIABLE = "COVERAGE_PROCESS_CONFIG"
+
+
+def measured(environment: dict[str, str]) -> dict[str, str]:
+    """``environment`` for a process that a test starts itself, measured like the others."""
+    if COVERAGE_VARIABLE in os.environ:
+        return {**environment, COVERAGE_VARIABLE: os.environ[COVERAGE_VARIABLE]}
+    return environment
+
+
+@pytest.fixture(autouse=True)
+def measured_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: coverage also measures the processes of the remote applications.
+
+    Coverage starts in a child process when it finds its own variable there,
+    and those processes do not inherit the environment of the server.
+    """
+    monkeypatch.setattr(spawner, "SYSTEM_VARIABLES",
+                        (*spawner.SYSTEM_VARIABLES, COVERAGE_VARIABLE))
+
+
+@pytest.fixture(autouse=True)
+def import_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse: the folders a test adds to ``sys.path`` (``write_site``) end with it."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
 
 
 #: The lifespans ``start_server`` opened in the running test, by server identity.

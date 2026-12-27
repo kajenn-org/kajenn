@@ -29,18 +29,24 @@ import signal
 from typing import Any
 
 from kajenn import AsgiServer
+from tests.external_site import write_site
 
 from .test_external_application import RECIPE, answering, request, running
 from .test_external_application_streaming import wait_for_file
 
 SOCKETS = '''
 
+from kajenn.websocket import WebSocket
+
 class Sockets(Billing):
     async def serve_websocket(self, scope, receive, send):
+        assert self.server.refusal(self) is None
+        socket = WebSocket(scope, receive, send)
         marker = scope["query_string"].decode().partition("=")[2]
         message = await receive()
         assert message["type"] == "websocket.connect"
         await send({"type": "websocket.accept"})
+        self.server.websockets.register(socket)
         closed = "none"
         try:
             while True:
@@ -53,26 +59,33 @@ class Sockets(Billing):
                     await send({"type": "websocket.close", "code": 4000})
                     closed = "by-app"
                     return
-                if text == "pid":
+                if text == "registered":
+                    count = len(self.server.websockets.snapshot())
+                    await send({"type": "websocket.send", "text": str(count)})
+                elif text == "pid":
                     await send({"type": "websocket.send", "text": str(os.getpid())})
                 elif text is not None:
                     await send({"type": "websocket.send", "text": text})
                 else:
                     await send({"type": "websocket.send", "bytes": message["bytes"]})
         finally:
+            self.server.websockets.unregister(socket)
             if marker:
                 with open(marker, "w") as handle:
                     handle.write(closed)
 '''
 
 
-def write_socket_recipe(tmp_path, *, declaration: str = 'spawner="subprocess"') -> str:
+def write_socket_recipe(tmp_path, *, declaration: str = 'spawner="subprocess"',
+                        kbus_options: str = "") -> str:
+    section = (f"\n    def server_section(self, cfg):\n        cfg.server().kbus({kbus_options})\n\n"
+               if kbus_options else "")
     text = (RECIPE.replace("\nclass Local(", SOCKETS + "\nclass Local(")
-            .replace("SERVER_SECTION", "")
+            .replace("SERVER_SECTION", section)
             .replace("app_class=Billing, DECLARATION", f"app_class=Sockets, {declaration}")
             .replace("STARTUP_DELAY", "0.2"))
     path = tmp_path / "config.py"
-    path.write_text(text)
+    write_site(path, text)
     return str(path)
 
 
@@ -174,6 +187,23 @@ async def test_a_process_dying_mid_session_closes_the_socket(tmp_path):
         assert await request(server, "/billing/total", query=b"order=3") == (200, {"total": 6})
 
 
+async def test_a_client_message_over_the_frame_limit_closes_the_socket(tmp_path):
+    # wf:contract: a client message over the max_frame of the kbus closes the client's
+    # wf:contract: socket with code 1009, the spawned application receives
+    # wf:contract: websocket.disconnect, and the process keeps serving (#179).
+    marker = tmp_path / "marker"
+    config = write_socket_recipe(tmp_path, kbus_options="max_frame=65536")
+    async with running(config) as server:
+        socket = Socket(server, "/billing/socket", f"marker={marker}".encode())
+        await socket.open()
+        await socket.say(data=b"x" * 70000)
+        closing = await socket.next()
+        await asyncio.wait_for(socket.task, 10)
+        assert (closing["type"], closing["code"]) == ("websocket.close", 1009)
+        assert await wait_for_file(marker) == "1006"
+        assert await request(server, "/billing/total", query=b"order=3") == (200, {"total": 6})
+
+
 async def test_the_socket_behaves_the_same_spawned_and_inprocess(tmp_path):
     # wf:contract: the same exchange (accept, echo of a text, close by the application with
     # wf:contract: 4000) gives the client the same messages spawned and in-process.
@@ -194,3 +224,20 @@ async def test_the_socket_behaves_the_same_spawned_and_inprocess(tmp_path):
     inprocess = await exchange(write_socket_recipe(tmp_path / "inproc",
                                                    declaration='mount="billing"'))
     assert spawned == inprocess
+
+
+async def test_worker_owns_raw_socket_registry(tmp_path):
+    async with running(write_socket_recipe(tmp_path)) as server:
+        first, second = (Socket(server, "/billing/socket") for _ in range(2))
+        for count, item in enumerate((first, second), 1):
+            assert (await item.open())["type"] == "websocket.accept"
+            await item.say("registered")
+            assert (await item.next())["text"] == str(count)
+            assert not server.websockets.snapshot()
+        await first.say("close")
+        assert (await first.next())["type"] == "websocket.close"
+        await asyncio.wait_for(first.task, 10)
+        await second.say("registered")
+        assert (await second.next())["text"] == "1"
+        await second.say("close")
+        await asyncio.wait_for(second.task, 10)

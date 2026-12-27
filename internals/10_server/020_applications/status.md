@@ -1,6 +1,6 @@
 # Applications — current state
 
-**Version**: 0.5 · **Last Updated**: 2026-11-03 · **Status**: 🔴 evidence refreshed; design ratification unchanged
+**Version**: 0.6 · **Last Updated**: 2026-12-25 · **Status**: 🔴 evidence refreshed; design ratification unchanged
 
 Verified against source revision `63fb326` (develop baseline). Test references
 below identify the executable contracts; they are not a new coverage percentage.
@@ -132,7 +132,7 @@ default strict reading, 422 for an application declaring
 propagates to the error middleware as 500. The `Response.set_error` helper's
 standalone exception table must not be substituted for that dispatch contract.
 
-Claim anchors: [`run_sync`](../../../src/kajenn/server.py#BaseServer.run_sync), [`route_cleanup`](../../../src/kajenn/routed_application.py#RoutedApplication.route_cleanup), [`Response`](../../../src/kajenn/response.py#Response), [`set_error`](../../../src/kajenn/response.py#Response.set_error), [`method_filters`](../../../src/kajenn/routed_application.py#RoutedApplication.method_filters).
+Claim anchors: [`run_sync`](../../../src/kajenn/application_parent.py#ApplicationParent.run_sync), [`route_cleanup`](../../../src/kajenn/routed_application.py#RoutedApplication.route_cleanup), [`Response`](../../../src/kajenn/response.py#Response), [`set_error`](../../../src/kajenn/response.py#Response.set_error), [`method_filters`](../../../src/kajenn/routed_application.py#RoutedApplication.method_filters).
 
 Behavior evidence: [`__call__`](../../../src/kajenn/routed_application.py#RoutedApplication.__call__), [`make_callable`](../../../src/kajenn/routed_application.py#RoutedApplication.make_callable).
 
@@ -171,13 +171,14 @@ spawned process that builds the real class, and answers 503 while that process
 has not joined, 413 on a body over the limit and 502 on an error reply. Test:
 `tests/core/test_external_application.py::test_a_mount_whose_process_has_not_joined_answers_503`.
 
-The design's applications mounted and unmounted while the server runs are not
-built: design.md §1 states that the installed set changes while the server runs
-and that an application declares whether it can be moved and whether its
-failure is survivable. `register_application` documents "the set of
-applications is fixed at construction" (`server.py:244-251`), no method removes
-an application, and `BaseApplication` carries no movability or survivability
-attribute.
+Applications are mounted and unmounted while the server runs: a node written in
+`server.application_nodes` or `POST /_server/applications/add` adds one,
+`remove_live` or `POST /_server/applications/remove` takes it away after its
+`on_remove`. Tests: `tests/core/test_live_applications.py::TestLiveApplications`.
+design.md §1 also states that an application declares whether it can be moved and
+whether its failure is survivable. `BaseApplication` carries no movability
+attribute; its `mandatory` says that the server can do none of its work without
+the application.
 
 Behavior evidence: [`on_websocket`](../../../src/kajenn/server.py#BaseServer.on_websocket), [`_call_application`](../../../src/kajenn/wsx.py#WsxConnection._call_application), [`ApplicationMeta`](../../../src/kajenn/applications/openapi.py#ApplicationMeta), [`McpMeta`](../../../src/kajenn/applications/mcp.py#McpMeta), [`RemoteApplication`](../../../src/kajenn/remote_application.py#RemoteApplication), [`register_application`](../../../src/kajenn/server.py#BaseServer.register_application).
 

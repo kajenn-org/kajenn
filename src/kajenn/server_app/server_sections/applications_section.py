@@ -66,9 +66,14 @@ class ApplicationsSection(RoutingClass):
 
     @route(auth_rule=SERVER_ADMIN_TAG, openapi_method="post")
     def ready(self, code: str) -> dict[str, str]:
-        """Enable the application ``code``; 404 when no application has that code."""
-        self.answer_refusal(self.application.server.enable_application, code)
-        return {"code": code, "state": "enabled"}
+        """The application ``code`` finished its activation; 404 when no application has that code.
+
+        It answers from now on, unless ``disable`` switched it off: then it
+        stays disabled until ``enable``. ``state`` says which one.
+        """
+        server = self.application.server
+        self.answer_refusal(server.mark_ready, code)
+        return {"code": code, "state": server.application_state(code)[0]}
 
     @route(auth_rule=SERVER_ADMIN_TAG, openapi_method="post")
     async def add(
@@ -87,7 +92,7 @@ class ApplicationsSection(RoutingClass):
             raise HTTPException(409, f"application code already claimed: {code}")
         cls = self.import_application(app_class)
         options = dict(params or {})
-        if "spawner" in options and server.kbus_dispatcher is None:
+        if {"spawner", "worker_credential"} & options.keys() and server.kbus_dispatcher is None:
             raise HTTPBadRequest("this server started no KajennBus dispatcher: an external "
                                  "application must be declared at boot")
         nodes = server.application_nodes
@@ -130,6 +135,9 @@ class ApplicationsSection(RoutingClass):
     async def remove(self, code: str, _request=None) -> dict[str, str]:
         """Take the application away; answers when it is gone. 400 on ``_server``.
 
+        The removal lasts until the server starts again, and ``until`` says it:
+        the recipe does not change, and the applications it declares come back.
+
         Called by the application itself on its own code, it is the
         application giving up.
         """
@@ -142,7 +150,7 @@ class ApplicationsSection(RoutingClass):
         avatar = _request.avatar()
         failed = avatar is not None and avatar.identity == f"application:{code}"
         await server.remove_live(code, failed=failed)
-        return {"code": code, "state": "removed"}
+        return {"code": code, "state": "removed", "until": "server_restart"}
 
     def answer_refusal(self, change: Any, code: str) -> None:
         """Run ``change(code)``, answering 404, 400 or 409 for its refusals."""

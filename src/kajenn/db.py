@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .request_registry import RegisteredRequest
-    from .server import BaseServer
+    from .application_parent import ApplicationParent
 
 __all__ = ["AsyncDbView", "DbHandlerBase"]
 
@@ -63,7 +63,7 @@ class DbHandlerBase:
 
     terminals: tuple[str, ...] = ()
 
-    def __init__(self, server: BaseServer) -> None:
+    def __init__(self, server: ApplicationParent) -> None:
         self.server = server
 
     @property
