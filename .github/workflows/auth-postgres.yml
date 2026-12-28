@@ -1,0 +1,60 @@
+name: Auth PostgreSQL
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - .github/workflows/auth-postgres.yml
+      - tests/integration/test_postgres_grant.py
+      - src/kajenn/session/**
+      - src/kajenn/auth_app/**
+permissions:
+  contents: read
+jobs:
+  auth-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.15'
+          check-latest: true
+      - name: Install current releases and verify the imported driver
+        run: |
+          echo "start=$(date +%s)" >> "$GITHUB_ENV"
+          echo "baseline=$(df -k . | awk 'NR==2{print $3}')" >> "$GITHUB_ENV"
+          python -m pip install -U pip
+          python -m pip install -U '.[test,auth-ui]' 'asqueel[postgresql,migration]>=0.12.1' 'asqueel-migration>=0.7.3' --report "$RUNNER_TEMP/packages.json"
+          python -m pip check
+          python - <<'PY'
+          import json, os
+          from importlib.metadata import version
+          import asqueel
+          print("Loaded", asqueel.__file__)
+          for pkg in json.load(open(os.environ["RUNNER_TEMP"] + "/packages.json"))["install"]:
+              name = pkg["metadata"]["name"].lower()
+              if name in {"asqueel", "asqueel-migration", "psycopg", "gramlot", "gramlot-py-server"}:
+                  print(name, version(name), pkg["download_info"]["archive_info"]["hashes"]["sha256"])
+          PY
+      - name: Check authentication and scoped grants in a disposable cluster
+        run: |
+          (
+            while true; do df -k . | awk 'NR==2{print $3}' >> "$RUNNER_TEMP/usage"; sleep 1; done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor"' EXIT
+          pg_virtualenv bash -ec '
+            export KAJENN_TEST_POSTGRES="dbname=postgres"
+            psql -Atc "show server_version"
+            /usr/bin/time -v python -m pytest -q --no-cov tests/auth_app tests/integration/test_postgres_grant.py
+          '
+
+      - name: Summarize sampled runner usage
+        if: always()
+        run: |
+          echo "Elapsed since install $(( $(date +%s) - start )) s"
+          if test -s "$RUNNER_TEMP/usage"; then
+            echo "Peak disk delta during tests $(( $(sort -nr "$RUNNER_TEMP/usage" | head -1) - baseline )) KiB"
+          fi
