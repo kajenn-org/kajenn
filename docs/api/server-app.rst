@@ -38,3 +38,19 @@ Sections
 .. automodule:: kajenn.server_app.server_sections.monitor_section
    :members:
    :show-inheritance:
+
+.. automodule:: kajenn.server_app.server_sections.applications_section
+   :members:
+   :show-inheritance:
+
+.. automodule:: kajenn.server_app.server_sections.databases_section
+   :members:
+   :show-inheritance:
+
+.. automodule:: kajenn.server_app.server_sections.metrics_section
+   :members:
+   :show-inheritance:
+
+.. automodule:: kajenn.server_app.server_sections.k8s_section
+   :members:
+   :show-inheritance:

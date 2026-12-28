@@ -149,7 +149,7 @@ the **Users** tab before the user can sign in. The complete rules are in
 ```{admonition} In revisione
 :class: warning
 
-The Google login needs a Kajenn release later than 0.10.3. Up to 0.10.3 the
+The Google login needs Kajenn 0.11.0 or later. Up to 0.10.3 the
 callback answers 400, because it refuses the parameters that Google adds to
 the URL. The login is checked against a fake provider, not yet with a real
 Google account.

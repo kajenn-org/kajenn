@@ -99,7 +99,8 @@ if TYPE_CHECKING:
     from .server import BaseServer
     from .types import Receive, Scope, Send
 
-__all__ = ["ApplicationGrammar", "BaseApplication", "broadcast_hook", "is_broadcast_hook"]
+__all__ = ["ApplicationGrammar", "BaseApplication", "broadcast_hook", "broadcast_hook_names",
+           "is_broadcast_hook"]
 
 _MISSING = object()
 
@@ -130,6 +131,12 @@ def is_broadcast_hook(cls: type, name: str) -> bool:
     """
     return any(getattr(klass.__dict__[name], "_kajenn_broadcast_hook", False)
                for klass in cls.__mro__ if name in klass.__dict__)
+
+
+def broadcast_hook_names(cls: type) -> list[str]:
+    """The names of the broadcast hooks of ``cls``, in alphabetical order."""
+    return sorted({name for klass in cls.__mro__ for name in vars(klass)
+                   if is_broadcast_hook(cls, name)})
 
 
 # A collection key is a Bag label and a path segment: an identifier, never

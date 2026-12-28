@@ -1,0 +1,64 @@
+# The application "shop", in a container of its own. It has no Service: the
+# application calls the server, and nobody calls the application.
+#
+# It needs, in the same namespace:
+#   ConfigMap kbus-authority   ca.pem, the authority of the server certificate
+#   Secret    shop-credential  credential
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+spec:
+  # One process serves an application. Recreate ends the old one first.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      containers:
+        - name: shop
+          image: kajenn-trial-application:1
+          args: ["--wait"]
+          env:
+            - name: KAJENN_KBUS_PARENT
+              value: wss://shop@server:9443/kbus
+            - name: KAJENN_KBUS_OPTIONS
+              value: '{"cafile": "/certs/ca.pem"}'
+            - name: KAJENN_WORKER_CREDENTIAL_FILE
+              value: /secret/credential
+            - name: KAJENN_WORKER_PROBE_PORT
+              value: "8081"
+          # No startupProbe: the process can wait for its server without a limit.
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8081
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8081
+            periodSeconds: 5
+            timeoutSeconds: 2
+          volumeMounts:
+            - name: authority
+              mountPath: /certs
+              readOnly: true
+            - name: credential
+              mountPath: /secret
+              readOnly: true
+      volumes:
+        - name: authority
+          configMap:
+            name: kbus-authority
+        - name: credential
+          secret:
+            secretName: shop-credential

@@ -293,8 +293,8 @@ class ServerApplication(RoutedApplication):
 
         The families of the server process (``server.process_metrics``: build,
         process, ``WorkPool``, tasks, scheduler, startup), the requests in
-        flight (``requests.in_flight``), for every started spawner backend the
-        processes still running, the HTTP request families
+        flight (``requests.in_flight``), for every started spawner backend that
+        starts processes the ones still running, the HTTP request families
         (``server.http_metrics``), the event families (``server.event_metrics``)
         and the families of ``RoutedApplication.prometheus_metrics`` (MCP).
         """
@@ -304,8 +304,8 @@ class ServerApplication(RoutedApplication):
             "Processes of external applications still running, per spawner backend.",
             labels=["spawner"])
         for backend, spawner in server.kbus_spawners.items():
-            running = sum(1 for item in spawner.processes.values() if item.returncode is None)
-            spawned.add_metric([backend], running)
+            if spawner.running is not None:
+                spawned.add_metric([backend], spawner.running)
         return families_text([
             *server.process_metrics.collect(),
             GaugeMetricFamily(

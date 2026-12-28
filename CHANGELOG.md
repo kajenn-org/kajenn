@@ -7,6 +7,72 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
+### Breaking
+
+- Upgrade remote workers and the primary together to Kajenn remote protocol 2.
+  Raw WebSocket handlers no longer receive Authorization in the worker.
+  Resolve each classic WebSocket call with
+  `await self.server.socket_identity(self, scope)`. SPA visits remain separate.
+  Remote applications can read public `server.login_settings`, register their
+  own raw sockets in `server.websockets` and check local `server.refusal(self)`.
+
+- An application with `spawner="subprocess"` runs in `python -m kajenn.remote`,
+  not in a second Kajenn server. The process does not execute `config.py`: it
+  receives its configuration from the server. Write the application class in a
+  module that Python can import, not inside `config.py`.
+- That process does not inherit the environment of the server. Name the
+  variables it needs with `application(environment_names=[...])`. The variables
+  that an `EnvResolver` of its configuration reads need no declaration.
+- `self.server.applications` raises an error in that process. Use
+  `self.server.kbus_call`.
+- `Spawner.relaunch` has no `pid` argument. The environment that a spawner
+  receives does not contain `PATH`, `HOME` and the other variables of the
+  machine.
+- `kajenn serve --role`, `AsgiServer(role=...)` and `run_role` are removed.
+
+### Added
+
+- `self.server.send_message` and `self.server.applications_broadcast` work in
+  the process of a remote application.
+- `application(app_class="module:Class")` accepts the class of a remote
+  application as text. The server does not import it.
+- `server.kbus(external_address=...)` gives the address that a process in
+  another container calls.
+- `application(spawner="prepared", worker_credential=...)`: a platform such as
+  Docker Compose or Kubernetes starts the process of the application, and the
+  server admits it with that credential. The credential can change while the
+  server runs. See the guide "Applications in containers".
+- `python -m kajenn.remote --wait` waits for its server.
+  `KAJENN_WORKER_CREDENTIAL_FILE` names the file of the credential.
+  `KAJENN_WORKER_PROBE_PORT` opens `/live` and `/ready`.
+- The metric `kajenn_prepared_process_losses`.
+
+### Changed
+
+- An application that the administrator disabled stays disabled when its process
+  starts again. Only `enable` opens it.
+- `/_server/applications/remove` also answers `"until": "server_restart"`.
+- Kajenn requires kajenn-kbus 0.2.1 or later.
+
+### Fixed
+
+- A remote application on the site root can call its own routes with
+  `kbus_call` when all its `max_calls` slots are in use. The calls answered 503.
+- A WebSocket message of a client over the kbus `max_frame`, sent to an
+  application with a `spawner`, closes the client's socket with code 1009 and
+  gives the application `websocket.disconnect`. Before, the socket stayed open
+  and its later messages were lost (#179).
+- The task spool finds a created task at any moment: `get`, `read_params`,
+  `read_progress` and `read_result` no longer answer `None` or raise while the
+  task moves between two states or its file is being written (#127).
+- `session(ttl=..., store_class=...)` gives `ttl` to the store as `default_ttl`.
+  Before, `ttl` was ignored. A store class that does not take `default_ttl` now
+  fails at boot when `ttl` is declared (#175).
+- `EventHub.publish`, and so `server.tasks.publish_progress`, wakes the
+  subscribers when it is called from a sync handler (#177).
+
 ## [0.10.3] - 2026-12-13
 
 ### Breaking

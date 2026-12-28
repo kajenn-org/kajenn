@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<!-- generated from application-identity.xml by xmldocs: do not edit, edit the XML -->
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Identity, avatar and tags of the applications</title><style>
+:root {
+  --bg: #fbfaf7; --fg: #1d1d1b; --muted: #6b6a66; --line: #e2dfd8; --panel: #f3f1ec;
+  --code-bg: #f0eee8; --accent: #2f5d8a;
+  --ok: #2e7d4f; --warn: #a86b00; --bad: #b23b3b; --info: #2f5d8a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #18181a; --fg: #e8e6e1; --muted: #9a9890; --line: #33332f; --panel: #212123;
+    --code-bg: #26262a; --accent: #8fb4dc;
+    --ok: #6cc28f; --warn: #e0a940; --bad: #e57373; --info: #8fb4dc;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #18181a; --fg: #e8e6e1; --muted: #9a9890; --line: #33332f; --panel: #212123;
+  --code-bg: #26262a; --accent: #8fb4dc;
+  --ok: #6cc28f; --warn: #e0a940; --bad: #e57373; --info: #8fb4dc;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
+h1 { font-size: 1.9rem; line-height: 1.2; margin: 4px 0 8px; }
+h2 { font-size: 1.35rem; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.12rem; margin: 28px 0 8px; }
+h4 { font-size: 1rem; margin: 20px 0 6px; }
+a { color: var(--accent); }
+code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg);
+  padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { margin: 0; overflow-x: auto; }
+pre code { display: block; padding: 12px 14px; background: none; }
+figure { margin: 16px 0; }
+figure.code { background: var(--code-bg); border-radius: 8px; }
+figure.code figcaption { font-size: 0.8rem; color: var(--muted); padding: 8px 14px 0; }
+figure.diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; }
+figure.embed { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; }
+figure.embed figcaption { font-size: 0.85rem; color: var(--muted); text-align: center; margin-top: 8px; }
+figure.embed svg { max-width: 100%; height: auto; }
+.tag-script { color: var(--bad); }
+figure.diagram figcaption { font-size: 0.85rem; color: var(--muted); text-align: center; margin-top: 8px; }
+figure.diagram svg { max-width: 100%; height: auto; }
+.diagram-dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .diagram-light { display: none; }
+  :root:not([data-theme="light"]) .diagram-dark { display: block; }
+}
+:root[data-theme="dark"] .diagram-light { display: none; }
+:root[data-theme="dark"] .diagram-dark { display: block; }
+.doc-type { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.75rem; color: var(--muted); }
+.doc-meta { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 0.9rem; }
+.muted { color: var(--muted); font-size: 0.9em; }
+.box { border: 1px solid var(--line); border-left: 4px solid var(--line); background: var(--panel);
+  border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+.box-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.box-foot { margin-top: 6px; }
+.box.fact { border-left-color: var(--info); }
+.box.rule-must { border-left-color: var(--ok); }
+.box.rule-must-not { border-left-color: var(--bad); }
+.box.rule-should { border-left-color: var(--warn); }
+.box.limit { border-left-color: var(--warn); }
+.box.decision-open, .box.decision-proposed { border-left-color: var(--warn); }
+.box.decision-decided { border-left-color: var(--ok); }
+.box.decision-rejected { border-left-color: var(--bad); }
+.box.example { border-left-color: var(--accent); }
+.box.done { border-left-color: var(--ok); }
+.tag-done { color: var(--ok); }
+.tag-doing, .tag-in-progress { color: var(--info); }
+.tag-todo { color: var(--muted); }
+.tag-approved { color: var(--ok); }
+.source { font-size: 0.8rem; }
+.why { margin-top: 4px; }
+.tag { display: inline-block; font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; color: var(--muted); }
+.tag-test, .tag-run, .tag-must, .tag-decided, .tag-accepted { color: var(--ok); }
+.tag-read, .tag-review { color: var(--info); }
+.tag-should, .tag-open, .tag-proposed, .tag-draft { color: var(--warn); }
+.tag-must-not, .tag-rejected { color: var(--bad); }
+.options li { margin: 6px 0; }
+.options li.chosen b { color: var(--ok); }
+.choice { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.step-num { color: var(--muted); font-weight: 400; margin-right: 6px; }
+.table-wrap { overflow-x: auto; margin: 16px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+caption { text-align: left; color: var(--muted); padding-bottom: 6px; }
+th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+th { background: var(--panel); }
+  </style></head><body><main><header class="doc-head"><div class="doc-type">Proposal</div><h1>Identity, avatar and tags of the applications</h1><div class="doc-meta"><span>proposal/application-identity</span><span>2026-12-25</span><span>Giovanni Porcari</span><span class="tag tag-draft">draft</span></div></header><section class="part problem"><h2>Problem</h2>
+    <p>One server holds more than one application. The users and the tags are the same for all of them. The applications do not have their own view of a person.</p>
+    <p>This document keeps the rules that the owner gave on 2026-12-25. The design is still to be made.</p>
+  </section><section class="part current"><h2>Current state</h2>
+    <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/spa_transport.py:49</code><span class="muted">2026-12-25</span></div><div><code>SpaApplicationBase</code> has no cookie of its own. It keeps the connection id in the session of the server.</div></div>
+    <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/routed_application.py:497</code><span class="muted">2026-12-25</span></div><div><code>server.authenticate(scope)</code> does not receive the application. The avatar has all the tags of the user.</div></div>
+    <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/auth/mixin.py:239</code><span class="muted">2026-12-25</span></div><div>The avatar of a session request is written on the one root slot of the session.</div></div>
+    <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/wsx.py:273</code><span class="muted">2026-12-25</span></div><div>A WSX socket gets its avatar when it opens, before the application of each message is known.</div></div>
+    <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/auth_app/auth_app.py:753</code><span class="muted">2026-12-25</span></div><div>A tag record has an <code>owner</code>, the application that declared it. The code of a tag is unique in the store.</div></div>
+    <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/auth_app/auth_app.py:614</code><span class="muted">2026-12-25</span></div><div><code>_auth</code> reads <code>self.server.applications</code> at startup and subscribes to <code>self.server.application_nodes</code>.</div></div>
+    <div class="box fact"><div class="box-head"><span class="tag tag-read">read</span><code class="source">src/kajenn/auth_app/auth_app.py:323</code><span class="muted">2026-12-25</span></div><div>The management is in four sections: <code>users</code>, <code>groups</code>, <code>tags</code> and <code>tokens</code>. They write directly to the store of <code>_auth</code>.</div></div>
+  </section><section class="part solution"><h2>Proposed solution</h2>
+    <section class="section"><h3>Rules given by the owner (2026-12-25)</h3>
+      <ul>
+        <li>The session and its cookie belong to the server. A SPA application looks only at its own connection cookie, and it holds the register of users, connections and pages.</li>
+        <li>A person proves the identity one time. After that, every application knows who the person is.</li>
+        <li>An application accepts a person who has tags of that application. If necessary, it asks only for its additional login data, for example the site or the office.</li>
+        <li>There is one avatar for each application.</li>
+        <li>The management of users and tags is for the SPA applications. The other applications can have tokens.</li>
+        <li>With Keycloak, each application is a separate client.</li>
+        <li><code>_auth</code> needs a review. The authentication can stay in the server. The part with the GUI, which manages the users and the tags, could be detached.</li>
+      </ul>
+    </section>
+    <section class="section"><h3>Proposed, not decided</h3>
+      <ul>
+        <li>The session of the server keeps only the identity. The avatar of a person is in the connection of the SPA application.</li>
+        <li>The request to <code>_auth</code> for the tags names the application, and the answer has only the tags of that application.</li>
+        <li>A command from one application to another carries the identity. The avatar for the destination is built there.</li>
+        <li>The register of the pages stays in the SPA application. The server has no index of the pages.</li>
+      </ul>
+    </section>
+  </section><section class="part decisions"><h2>Decisions</h2>
+    <div class="box decision decision-open" id="d-no-tags"><div class="box-head"><span class="tag tag-open">open</span><span class="muted">d-no-tags</span></div><div class="question">A known person opens an application and has no tags of that application. What does the person find?</div><ol class="options"><li id="d-no-tags-guest"><b>The person enters as a guest</b>
+        <p>The application shows only its public part. It knows the person and can offer a request for access.</p>
+      </li><li id="d-no-tags-refused"><b>The person is refused</b>
+        <p>The person sees less than an unknown visitor, who can open the public pages.</p>
+      </li></ol></div>
+  </section><section class="part related"><h2>Related documents</h2><ul>
+    <li><a href="../proposal/remote-application-process.html">proposal/remote-application-process</a> — The light process of a remote application</li>
+  </ul></section></main></body></html>

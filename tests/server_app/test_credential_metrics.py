@@ -44,6 +44,7 @@ from tests.auth_app.test_oidc import (  # noqa: F401 — fake_provider is a fixt
     status as response_status,
 )
 from tests.storage_support import add_user, auth_application, issue_token
+from tests.external_site import write_site
 
 CHECKS = "kajenn_credential_checks_total"
 
@@ -160,7 +161,7 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 
 async def test_the_check_of_a_spawned_application_is_counted_in_the_server(tmp_path) -> None:
     config = tmp_path / "config.py"
-    config.write_text(RECIPE)
+    write_site(config, RECIPE)
     async with running(str(config)) as server:
         add_user(server, "operator", ["admin"])
         key = issue_token(server, "operator", ["admin"])

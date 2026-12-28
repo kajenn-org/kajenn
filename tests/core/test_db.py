@@ -43,6 +43,8 @@ from kajenn import (
 from kajenn.request_registry import RegisteredRequest
 from kajenn.tasks import WORKER_ID, LocalTaskExecutor, new_descriptor
 from kajenn.wsx import WsxConnection, WsxEnvelope
+from kajenn.config.transport import dump_configuration, load_configuration
+from kajenn.remote import RemoteParent
 from tests.conftest import start_server
 
 
@@ -268,8 +270,8 @@ class TestRegistry:
                 apps.application(code="shop", app_class=Shop).databases().database(code="a")
                 apps.application(code="chat", app_class=Shop).databases().database(code="b")
 
-        server = AsgiServer(config=TwoApps, role="application:shop")
-        assert set(server.databases) == {"default", "shop:a"}
+        config = load_configuration(dump_configuration(AsgiServer(config=TwoApps).config, "shop"))
+        assert set(RemoteParent(config, "shop", None).databases) == {"default", "shop:a"}
 
     def test_a_handler_that_implements_nothing_says_so(self) -> None:
         class Bare(DbHandlerBase):

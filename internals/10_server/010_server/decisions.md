@@ -39,7 +39,9 @@ genro-routes 0.30.1 has `BaseRouter.remove_branch` and
 The owner settled the target on 2026-11-08 in
 `xmldocs/proposal/live-applications.md`:
 applications are mounted disabled, enabled on `ready`, switched off and removed
-while the server runs, and never moved. The code still has the limit.
+while the server runs, and never moved. The code follows that target since
+0.9.0 (see [status.md](status.md)); the friction stays listed until the owner
+closes it.
 
 **S14 [lifespan] — a failing startup can stop the boot.**
 [design.md](design.md) §5 states that a hook that fails is recorded and the

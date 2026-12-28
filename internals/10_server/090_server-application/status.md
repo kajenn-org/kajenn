@@ -12,8 +12,7 @@ Authentication passages updated against `dfc3941`.
 `_server` reached its kwargs (`src/kajenn/asgi_server.py:138-139`). This holds on
 the kwargs road and on the configuration road. A server that declares one keeps
 the declared one. An application mounted with `spawner="subprocess"` runs in
-its dedicated process, and that process mounts no `_server`: the append runs
-only when `role` is `None`. The ratification is "D-SA-10 superseded" of
+its dedicated process, and that process is not a server: it has no `_server`. The ratification is "D-SA-10 superseded" of
 2026-10-10 (SPECIFICATION.md).
 
 `ServerApplication` extends `RoutedApplication`, so it carries the `_meta`

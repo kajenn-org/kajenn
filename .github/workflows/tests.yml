@@ -1,10 +1,10 @@
 name: Tests
 
 # The whole suite runs on the release pull request to main, which requires
-# this check. Pull requests to develop run lint.yml only.
+# this check, and on the candidate before integration into develop.
 "on":
   pull_request:
-    branches: ['main']
+    branches: ['develop', 'main']
   workflow_dispatch:
   # Daily run of develop against the latest released genro-* dependencies:
   # a change published in another genro repository, or a failure merged into
@@ -19,22 +19,25 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           # schedule always starts from the default branch; test develop
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.15'
+          check-latest: true
 
       - name: Install project with dev extras
         run: |
           python -m pip install --upgrade pip
-          pip install ".[dev]"
+          pip install -U ".[dev]"
+          pip check
+          pip list
 
       - name: Ruff
         run: ruff check src/ tests/
@@ -43,7 +46,7 @@ jobs:
         run: pytest tests/ --cov-report=xml:coverage.xml
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: true
           files: ./coverage.xml
@@ -62,14 +65,15 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: develop
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.15'
+          check-latest: true
 
       - name: Build the wheel
         run: |
@@ -80,15 +84,15 @@ jobs:
         id: date
         run: echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4.4.1
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7.4.0
         with:
           context: .
           push: true

@@ -16,8 +16,8 @@ and modules, use the [source map](#source-map) at the end.
   backends without changing the application's structure.
 - **Resources are created when needed.** Expensive services such as the thread
   pool and task manager are initialized on first use.
-- **Routes are established at startup.** The route tree describes the
-  application; it is not a registry of changing runtime state.
+- **Routes are established when an application is built.** The route tree
+  describes the application; it is not a registry of changing runtime state.
 - **Capabilities compose.** Applications extend base classes; server mixins
   contribute services such as authentication, storage and tasks.
 
@@ -42,6 +42,7 @@ the chain, so error handling can also catch failures from the inner stages.
 
 | Stage | Priority | Responsibility | Activation |
 | --- | --- | --- | --- |
+| Security headers | 50 | Add the security headers a response lacks | Enabled by default |
 | Errors | 100 | Turn HTTP errors into responses | Enabled by default |
 | Logging | 200 | Record requests | Opt-in |
 | CORS | 300 | Apply cross-origin policy | Opt-in |
@@ -71,7 +72,7 @@ flowchart TD
 | No mount matches, but a root application exists | Dispatch to the root application |
 | The path is `/`, with a default application and no root application | Redirect to the default mount with 307 |
 | No application can handle the path | Return 404 |
-| A well-known path is requested (`/.well-known/...`, `/robots.txt`, `/favicon.ico`) | Dispatch to the application that declares it in `well_known`, else to the one giving it in `default_well_known`, else return 404 "unimplemented well-known URL" ([guide](../guides/hidden-paths.md)) |
+| A well-known path is requested (`/.well-known/...`, `/robots.txt`, `/favicon.ico`, `/healthz`, `/livez`, `/readyz`) | Dispatch to the application that declares it in `well_known`, else to the one giving it in `default_well_known`, else return 404 "unimplemented well-known URL" ([guide](../guides/hidden-paths.md)) |
 | Another hidden, dotted segment is requested | Return 404 |
 
 Once selected, a routed application builds the request and calls the decorated
@@ -85,12 +86,14 @@ See the [application](../guides/applications.md) and
 ## Startup and shutdown
 
 Startup prepares the shared services before applications begin serving requests.
-Application startup hooks run in registration order.
+Each application then runs its startup hook in a task of its own, and answers 503
+until that hook returns.
 
 ```mermaid
 flowchart TD
-    prepare["Restore sessions and start tasks"] --> hooks["Start applications in order"]
-    hooks --> ready["Signal startup complete"]
+    prepare["Restore sessions, start tasks, open databases"] --> hooks["Start each application in its own task"]
+    prepare --> ready["Signal startup complete"]
+    hooks --> enabled["Enable each application when its hook returns"]
 ```
 
 Shutdown reverses that progression. The first termination signal changes the
@@ -106,7 +109,8 @@ flowchart TD
 
 There are two waiting stages: uvicorn's configured graceful timeout and the
 lifespan request drain, bounded at 10 seconds. A failing shutdown hook is logged
-and later hooks still run. A fatal startup error stops startup and reports its
+and later hooks still run. A failing startup hook leaves its application
+disabled. A database handler that does not open stops the startup and reports the
 failure to uvicorn.
 
 The task and session capabilities wrap the lifespan protocol. They prepare
@@ -163,7 +167,9 @@ flowchart TD
 | Invalid Authorization header | Reject with 401; do not fall back to the session |
 | No Authorization header | Session identity, or no identity |
 
-The session middleware sets a cookie when it creates the session. Server-side
+The session middleware sets a cookie when it creates the session, and a new one
+when a login changes the identity: the session keeps its id, the cookie token is
+replaced. Server-side
 expiry slides with activity; the cookie's lifetime is fixed when issued and is
 24 times the session TTL.
 
@@ -239,8 +245,12 @@ The transport is the [`kbus` library](https://github.com/kajenn-org/kajenn-kbus)
 When a server declares an application with `spawner=`, its lifespan starts a
 `kbus.Dispatcher` on the `server.kbus` address, a unix socket in a private
 directory when none is configured. An in-process member named `server` joins
-it. Each external process connects a `kbus.Member` named after its code and
-then calls `server.joined`.
+it. Each external process connects a `kbus.Member` named after its code, asks
+the server for its configuration, starts its application and then calls
+`server.joined`. That process is `python -m kajenn.remote`: it has no HTTP
+listener, no middleware and no session store, and it hosts one application over
+a `RemoteParent`. With `spawner="prepared"` a platform starts that process, for
+example [in a container](../guides/containers.md).
 
 `KBusMixin` gives the server `kbus_call(path, data)` and `kbus_post(path, data)`:
 the route at `path` is served through the same demux an HTTP request takes,
@@ -303,15 +313,15 @@ corresponding capabilities.
 ## The management application
 
 The server application exposes tasks, monitoring, databases, applications and
-metrics under `/_server/`. Login, users, groups, tags and tokens are under
+metrics under `/_server/`, and answers the health probes `/healthz`, `/livez` and
+`/readyz` unless an application declares them. Login, users, groups, tags and tokens are under
 `/_auth/`, in the authentication application. Its OpenAPI schema lives at
 `/_server/_meta/api/schema_json`.
 
 It is always present: the server mounts it with code `_server` when the
 configuration names none, and the configuration may only customise it
-(a subclass, its well-known documents). The dedicated process of an application mounted
-with `spawner="subprocess"` mounts none and sends `/_server/` calls to its
-parent.
+(a subclass, its well-known documents). The process of an application mounted
+with `spawner="subprocess"` has none: its `/_server/` calls go to the server.
 
 ## Source map
 
@@ -320,14 +330,14 @@ and file paths are kept here so the explanations above can focus on behaviour.
 
 | Area | Source entry points |
 | --- | --- |
-| Server and dispatch | [AsgiServer](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/asgi_server.py), [BaseServer](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/server.py), [request registry](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/request_registry.py) |
+| Server and dispatch | [AsgiServer](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/asgi_server.py), [BaseServer](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/server.py), [ApplicationParent](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/application_parent.py), [request registry](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/request_registry.py) |
 | HTTP middleware | [Composition](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/middleware/__init__.py), [chain builder](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/middleware/base.py) |
 | Requests and responses | [RoutedApplication](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/routed_application.py), [Request](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/request.py), [Response](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/response.py), [streaming](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/streaming.py) |
 | Lifecycle | [Lifespan](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/lifespan.py), [thread pool](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/pool.py) |
 | Configuration | [Recipe builder](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/config/builder.py), [layering](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/config/default_config.py), [handler](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/config/handler.py), [templates](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/config/templates.py) |
 | Sessions and identity | [Session capability](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/session/mixin.py), [session store](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/session/store.py), [authentication](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/auth/mixin.py), [authentication application](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/auth_app/auth_app.py), [authentication store](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/auth_app/auth_store.py) |
 | WebSocket | [WSX connection](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/wsx.py), [transport](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/websocket.py), [payload](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/wsx_payload.py) |
-| Applications in other processes | [KajennBus](https://github.com/kajenn-org/kajenn-kbus), [KBusMixin](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/kbus_mixin.py), [spawner](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/spawner.py), [HTTP record](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/http_record.py) |
+| Applications in other processes | [KajennBus](https://github.com/kajenn-org/kajenn-kbus), [KBusMixin](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/kbus_mixin.py), [KBusServiceMixin](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/kbus_service.py), [RemoteParent](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/remote/parent.py), [spawner](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/spawner.py), [HTTP record](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/http_record.py) |
 | Tasks | [Capability](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/tasks/mixin.py), [manager and collaborators](https://github.com/kajenn-org/kajenn/tree/main/src/kajenn/tasks) |
 | Applications | [Base contract](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/application.py), [protocol views](https://github.com/kajenn-org/kajenn/tree/main/src/kajenn/applications), [management application](https://github.com/kajenn-org/kajenn/blob/main/src/kajenn/server_app/server_app.py) |
 

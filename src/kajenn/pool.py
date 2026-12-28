@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
-    from .server import BaseServer
+    from .application_parent import ApplicationParent
 
 __all__ = ["WorkPool"]
 
@@ -50,7 +50,7 @@ class WorkPool:
     named ``kajenn-pool*`` so a handler can assert it ran off the loop.
     """
 
-    def __init__(self, server: BaseServer, max_threads: int | None = None) -> None:
+    def __init__(self, server: ApplicationParent, max_threads: int | None = None) -> None:
         self.server = server
         self._max_threads = max_threads
         self._executor: ThreadPoolExecutor | None = None

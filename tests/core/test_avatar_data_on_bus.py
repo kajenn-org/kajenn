@@ -11,6 +11,7 @@ import pytest
 from genro_tytx import from_tytx
 
 from kajenn import Avatar
+from tests.external_site import write_site
 
 from .test_external_application import running
 from .test_external_parity import PLACEMENTS, bearer, call
@@ -91,7 +92,7 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 
 def write_recipe(tmp_path, placement):
     path = tmp_path / f"{placement}.py"
-    path.write_text(RECIPE.replace("DECLARATION", PLACEMENTS[placement]))
+    write_site(path, RECIPE.replace("DECLARATION", PLACEMENTS[placement]))
     return str(path)
 
 

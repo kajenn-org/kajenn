@@ -35,6 +35,7 @@ from kajenn import Avatar, AsgiServer
 from kajenn import kbus_mixin
 from kajenn.exceptions import KBusCallError
 from tests.storage_support import add_user, issue_token
+from tests.external_site import write_site
 
 from .test_external_application import answering, running
 from .test_external_parity import bearer, call
@@ -113,7 +114,7 @@ SHORT_SHUTDOWN = 'cfg.server(shutdown_timeout_seconds=1)'
 def write_recipe(tmp_path, *, auth_class: str = "AuthApplicationBase",
                  server: str = "self.server_section(cfg)") -> str:
     path = tmp_path / "config.py"
-    path.write_text(RECIPE.replace("AUTH_CLASS", auth_class).replace("SERVER", server))
+    write_site(path, RECIPE.replace("AUTH_CLASS", auth_class).replace("SERVER", server))
     return str(path)
 
 

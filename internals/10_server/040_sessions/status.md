@@ -49,7 +49,8 @@ that does not must implement them.
 
 The recipe element `session(ttl, store_class, save_path, **params)` lives under
 `server` (config/elements.py:228-252). `ttl` becomes `session_ttl`.
-`store_class` is instantiated with the remaining `**params`; omitted, the
+`store_class` is instantiated with the remaining `**params`, plus `ttl` as
+`default_ttl` when declared; omitted, the
 composition's `MemorySessionStore` applies. `save_path` arms the snapshot.
 
 The authenticating connection link described in the decisions is absent from

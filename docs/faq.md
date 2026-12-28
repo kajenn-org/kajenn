@@ -96,11 +96,15 @@ See [Configuration](guides/configuration.md).
 
 ### Does changing configuration reconfigure a running server?
 
-No. There is no live-reconfiguration mechanism in the core. A resolver returns a
-new value when it is read again, but that does not recreate objects or remount
-applications already constructed from earlier values.
+Only for the applications. The server watches the `applications` branch of its
+live configuration: a node added there mounts an application, a node taken away
+removes it, and a changed `plugin_configuration` block is applied again. Every
+other section is read when the server is built. A resolver returns a new value
+when it is read again, but that does not recreate objects already constructed
+from earlier values.
 
-See [Configuration](guides/configuration.md).
+See [Adding and removing applications on a running
+server](guides/applications.md#adding-and-removing-applications-on-a-running-server).
 
 ### How do I turn debug on?
 

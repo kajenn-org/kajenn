@@ -29,16 +29,20 @@ writes its constructor kwargs into a ``ShortcutConfiguration`` on top of it — 
 ``templates``.
 """
 
+from typing import TYPE_CHECKING, Any
+
 from .builder import AsgiConfigBuilder, BaseConfiguration
 from .default_config import HOME_ENV, DefaultConfig
 from .elements import AsgiServerGrammar
 from .handler import ConfigError, ConfigurationHandler
-from .templates import (
-    CONFIGURATION_TEMPLATES,
-    DEFAULT_TEMPLATE,
-    DefaultConfiguration,
-    ShortcutConfiguration,
-)
+
+if TYPE_CHECKING:
+    from .templates import (
+        CONFIGURATION_TEMPLATES,
+        DEFAULT_TEMPLATE,
+        DefaultConfiguration,
+        ShortcutConfiguration,
+    )
 
 __all__ = [
     "CONFIGURATION_TEMPLATES",
@@ -53,3 +57,18 @@ __all__ = [
     "DefaultConfiguration",
     "ShortcutConfiguration",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """Load the names of ``templates`` on first use: their recipes name the storage."""
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from . import templates
+
+    value = globals()[name] = getattr(templates, name)
+    return value
+
+
+def __dir__() -> list[str]:
+    """The public names, loaded or not, with what the package already holds."""
+    return sorted({*globals(), *__all__})

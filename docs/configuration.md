@@ -87,7 +87,7 @@ handler; it is not a separate configuration mechanism.
 
 ## A site with several components
 
-```{admonition} In revisione
+```{admonition} Under review
 :class: warning
 
 This is an integration illustration, not a standalone starter. The database

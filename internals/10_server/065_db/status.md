@@ -22,7 +22,7 @@ databases of applications this process does not serve and hands the rest to
 calls its `add_database` and records the name. A claimed name and a database
 with no handler class raise `ValueError`.
 
-Claim anchors: [`DatabaseGrammar`](../../../src/kajenn/application.py#DatabaseGrammar), [`databases`](../../../src/kajenn/config/handler.py#ConfigurationHandler.databases), [`_register_configured_databases`](../../../src/kajenn/asgi_server.py#AsgiServer._register_configured_databases), [`db_handler_class`](../../../src/kajenn/asgi_server.py#AsgiServer.db_handler_class), [`add_database`](../../../src/kajenn/server.py#BaseServer.add_database), [`DbHandlerBase`](../../../src/kajenn/db.py#DbHandlerBase).
+Claim anchors: [`DatabaseGrammar`](../../../src/kajenn/application.py#DatabaseGrammar), [`databases`](../../../src/kajenn/config/handler.py#ConfigurationHandler.databases), [`_register_configured_databases`](../../../src/kajenn/asgi_server.py#AsgiServer._register_configured_databases), [`db_handler_class`](../../../src/kajenn/asgi_server.py#AsgiServer.db_handler_class), [`add_database`](../../../src/kajenn/application_parent.py#ApplicationParent.add_database), [`DbHandlerBase`](../../../src/kajenn/db.py#DbHandlerBase).
 
 ## Call boundary
 
@@ -47,7 +47,7 @@ application: `self.application.db(name)` and `self.application.async_db(name)`
 (request.py:431-441). A `Request` always has an application: `application` is a
 required keyword of `Request.__init__` (request.py:147).
 
-Claim anchors: [`database_name`](../../../src/kajenn/application.py#BaseApplication.database_name), [`db_name`](../../../src/kajenn/application.py#BaseApplication.db_name), [`db`](../../../src/kajenn/application.py#BaseApplication.db), [`async_db`](../../../src/kajenn/application.py#BaseApplication.async_db), [`Request.db`](../../../src/kajenn/request.py#Request.db), [`Request.async_db`](../../../src/kajenn/request.py#Request.async_db), [`take_database`](../../../src/kajenn/server.py#BaseServer.take_database), [`release_databases`](../../../src/kajenn/server.py#BaseServer.release_databases), [`route_cleanup`](../../../src/kajenn/routed_application.py#RoutedApplication.route_cleanup), [`async_view`](../../../src/kajenn/db.py#DbHandlerBase.async_view), [`AsyncDbView`](../../../src/kajenn/db.py#AsyncDbView).
+Claim anchors: [`database_name`](../../../src/kajenn/application.py#BaseApplication.database_name), [`db_name`](../../../src/kajenn/application.py#BaseApplication.db_name), [`db`](../../../src/kajenn/application.py#BaseApplication.db), [`async_db`](../../../src/kajenn/application.py#BaseApplication.async_db), [`Request.db`](../../../src/kajenn/request.py#Request.db), [`Request.async_db`](../../../src/kajenn/request.py#Request.async_db), [`take_database`](../../../src/kajenn/application_parent.py#ApplicationParent.take_database), [`release_databases`](../../../src/kajenn/application_parent.py#ApplicationParent.release_databases), [`route_cleanup`](../../../src/kajenn/routed_application.py#RoutedApplication.route_cleanup), [`async_view`](../../../src/kajenn/db.py#DbHandlerBase.async_view), [`AsyncDbView`](../../../src/kajenn/db.py#AsyncDbView).
 
 ## Threads of take and release
 
@@ -66,7 +66,7 @@ Claim anchors: [`database_name`](../../../src/kajenn/application.py#BaseApplicat
 
 kajenn-org/kajenn#90 records the backends this leaves unserved.
 
-Claim anchors: [`take_database`](../../../src/kajenn/server.py#BaseServer.take_database), [`route_cleanup`](../../../src/kajenn/routed_application.py#RoutedApplication.route_cleanup), [`run_sync`](../../../src/kajenn/server.py#BaseServer.run_sync).
+Claim anchors: [`take_database`](../../../src/kajenn/application_parent.py#ApplicationParent.take_database), [`route_cleanup`](../../../src/kajenn/routed_application.py#RoutedApplication.route_cleanup), [`run_sync`](../../../src/kajenn/application_parent.py#ApplicationParent.run_sync).
 
 ## Distance from the design
 
@@ -101,7 +101,7 @@ returns the handler of a name, `LookupError` for an unknown name and
 checks the name, opens every handler, runs the operation, closes the handlers
 and prints plain JSON. The server never migrates on its own.
 
-Claim anchors: [`capabilities`](../../../src/kajenn/db.py#DbHandlerBase.capabilities), [`database_handler`](../../../src/kajenn/server.py#BaseServer.database_handler), [`DatabasesSection`](../../../src/kajenn/server_app/server_sections/databases_section.py#DatabasesSection), [`DatabaseCommand`](../../../src/kajenn/__main__.py#DatabaseCommand), [`operate`](../../../src/kajenn/__main__.py#DatabaseCommand.operate).
+Claim anchors: [`capabilities`](../../../src/kajenn/db.py#DbHandlerBase.capabilities), [`database_handler`](../../../src/kajenn/application_parent.py#ApplicationParent.database_handler), [`DatabasesSection`](../../../src/kajenn/server_app/server_sections/databases_section.py#DatabasesSection), [`DatabaseCommand`](../../../src/kajenn/__main__.py#DatabaseCommand), [`operate`](../../../src/kajenn/__main__.py#DatabaseCommand.operate).
 
 ## Source and test evidence
 

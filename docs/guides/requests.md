@@ -34,6 +34,15 @@ Query parameters form the initial kwargs. Repeated query keys become lists;
 form fields override query fields with the same name. Repeated multipart names
 also become lists. A file has `name` (form field name), `filename` (client-supplied),
 `content_type` and `data` (complete bytes). Uploaded files are not spooled to disk.
+`filename` and `content_type` are what the client wrote: do not use `filename` as
+a path on the server. Leave the file parameter without an annotation; a client can
+send a text field under the same name, so check the value with
+`isinstance(document, UploadedFile)` (from `kajenn.request`) before you use it.
+
+Query and form values are converted before the handler receives them: `v=9`
+arrives as the integer 9. A parameter annotated `str` therefore refuses a value
+made only of digits with 400. Send such a value in a JSON body, or annotate the
+parameter `str | int`.
 
 Save this as `bodies.py`, then run `python bodies.py`:
 
@@ -140,7 +149,7 @@ database handler. Learn those after [sessions](sessions.md),
 applications. Neither can be disabled; explicit entries configure their
 options. A composition without `PluginMixin` does not supply this pair.
 
-```{admonition} In revisione
+```{admonition} Under review
 :class: warning
 
 The documented examples cover common argument errors. The complete matrix of

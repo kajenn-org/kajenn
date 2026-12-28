@@ -50,21 +50,26 @@ class EventHub:
     Note:
         Pure in-memory state on the instance (``self._subscribers``): a session
         maps to the set of its live queues (one server may serve several SSE
-        streams for the same session). No locks — every method runs on the one
-        server event loop.
+        streams for the same session). No locks — the subscribers and their
+        queues are touched on the one server event loop only: ``subscribe`` and
+        ``unsubscribe`` are called there, and ``publish`` moves there when it is
+        called from another thread.
     """
 
-    __slots__ = ("_subscribers",)
+    __slots__ = ("_loop", "_subscribers")
 
     def __init__(self) -> None:
         """Start with no subscribers."""
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._subscribers: dict[str, set[asyncio.Queue[Any]]] = {}
 
     def subscribe(self, session_id: str) -> asyncio.Queue[Any]:
         """Register a fresh bounded queue for ``session_id`` and return it.
 
-        The caller (the SSE handler) drains the queue until it unsubscribes.
+        The caller (the SSE handler) drains the queue until it unsubscribes. It
+        runs on the server's event loop, the one ``publish`` delivers on.
         """
+        self._loop = asyncio.get_running_loop()
         queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=QUEUE_MAXSIZE)
         self._subscribers.setdefault(session_id, set()).add(queue)
         return queue
@@ -80,6 +85,29 @@ class EventHub:
 
     def publish(self, session_id: str, event: Any) -> None:
         """Deliver ``event`` to every live queue of ``session_id`` (no-op if none).
+
+        Callable from any thread. On the event loop the event is in the queues on
+        return; from another thread (a sync handler on the pool) the delivery is
+        scheduled on the loop, and events published by one thread keep their order.
+        """
+        loop = self._loop
+        if loop is None:
+            return      # nobody ever subscribed
+        try:
+            on_loop = asyncio.get_running_loop() is loop
+        except RuntimeError:
+            on_loop = False
+        if on_loop:
+            self._deliver(session_id, event)
+            return
+        try:
+            loop.call_soon_threadsafe(self._deliver, session_id, event)
+        except RuntimeError:
+            if not loop.is_closed():
+                raise
+
+    def _deliver(self, session_id: str, event: Any) -> None:
+        """Put ``event`` in the queues of ``session_id``, on the event loop.
 
         Full queue → drop the oldest event and enqueue the new one: progress is a
         snapshot, so the freshest event is the one that matters.

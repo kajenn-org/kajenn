@@ -271,7 +271,7 @@ class TestLiveApplications:
             await enabled(server, "dbg")
             app = server.applications["dbg"]
             removed = await admin_bus(server, "/_server/applications/remove", {"code": "dbg"})
-            assert removed == {"code": "dbg", "state": "removed"}
+            assert removed == {"code": "dbg", "state": "removed", "until": "server_restart"}
             assert app.removed
             assert (await ask_app(server, "/dbg/hello"))["status"] == 404
             assert server.config.node("applications.dbg") is None

@@ -9,6 +9,7 @@ when you need it; its guide names any additional prerequisites.
 :hidden:
 
 applications
+containers
 requests
 sessions
 authentication
@@ -55,6 +56,7 @@ configuration
 
 ## Run a site
 
+- [Applications in containers](containers.md): Docker Compose, Kubernetes, credentials and probes.
 - [CLI](cli.md): configuration files, named sites and reload.
 - [Lifecycle](lifecycle.md): startup, admission and shutdown.
 
@@ -68,6 +70,6 @@ configuration
 ## Reading examples
 
 Whole-file examples name a file, a command and an expected result. Fragments
-state what they assume already exists. Sections labelled **In revisione** identify
+state what they assume already exists. Sections labelled **Under review** identify
 specific checks that remain open; the label does not mean the entire capability
 is unavailable. See the [FAQ](../faq.md) for troubleshooting.

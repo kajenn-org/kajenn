@@ -26,6 +26,7 @@ from genro_routes import route
 from kajenn import AsgiServer, RoutedApplication, broadcast_hook
 from kajenn.server_app.server_app import ServerApplication
 from tests.conftest import start_server
+from tests.external_site import write_site
 
 
 class Probe:
@@ -274,7 +275,7 @@ INPROCESS = 'mount="billing"'
 def write_recipe(tmp_path, declaration: str = SPAWNED) -> tuple[str, Any]:
     shutdown_log = tmp_path / "shutdown.log"
     path = tmp_path / "config.py"
-    path.write_text(RECIPE.replace("DECLARATION", declaration)
+    write_site(path, RECIPE.replace("DECLARATION", declaration)
                     .replace("SHUTDOWN_LOG", repr(str(shutdown_log))))
     return str(path), shutdown_log
 
@@ -399,7 +400,7 @@ class Recipe(CONFIGURATION_TEMPLATES["default"]):
 
 async def test_a_spawned_process_cannot_remote_call_another(tmp_path) -> None:
     config = tmp_path / "config.py"
-    config.write_text(TWO_SPAWNED)
+    write_site(config, TWO_SPAWNED)
     async with running(str(config)) as server:
         refused = await server.kbus_call("/asker/ask_other")
         answer = await server.applications["other"].remote_call("probe_hook", "w")
