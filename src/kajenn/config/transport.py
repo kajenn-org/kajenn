@@ -22,7 +22,9 @@ does not execute ``config.py`` and does not import the other applications.
 
 The payload holds:
 
-- the sections ``site``, ``databases``, ``plugins``, ``openapi`` and ``storage``;
+- the sections ``site``, ``databases``, ``plugins``, ``openapi`` and ``storage``.
+  On a host using the Asqueel auth store, only an explicitly selected,
+  separate server database and the application's own bindings travel;
 - the attributes of ``server``, without ``host`` and ``port``, and its
   ``tasks``. The other children (``session``, ``websocket``, ``kbus``) stay in
   the server;
@@ -66,7 +68,7 @@ from .handler import ConfigError, ConfigurationHandler
 
 __all__ = ["ReceivedConfiguration", "dump_configuration", "load_configuration", "variable_names"]
 
-#: The sections sent complete.
+#: Sections considered for transport. Database bindings are filtered before encoding.
 SECTIONS = ("site", "storage", "databases", "plugins", "openapi")
 
 #: The attributes of ``server`` that only the server uses.
@@ -216,11 +218,32 @@ class _Encoder:
         application = config.node(f"applications.{code}")
         if application is None:
             raise ConfigError(f"application {code!r} is not in the configuration")
+        if config.auth_database_name is None:
+            # Even a direct export before server construction must fail closed.
+            store = config.node("applications._auth.store")
+            auth = config.node("applications._auth")
+            options = auth.attr.get("store") if auth is not None else None
+            if store is not None:
+                options = store.attr
+            if options and getattr(options.get("store_class"), "requires_host_database", False):
+                raise ConfigError("bind the _auth database before exporting worker configuration")
         sections = []
         for name in SECTIONS:
             node = config.node(name)
-            if node is not None:
-                sections.append(self.describe(node, name))
+            if node is None:
+                continue
+            if name == "databases" and config.auth_database_name is not None:
+                # The shared auth model may contain credentials, resolvers or a
+                # non-serializable instance. Filter before describe/encode.
+                selected = application.attr.get("db_name")
+                if selected == config.auth_database_name:
+                    raise ConfigError(f"application {code!r} must use a separate database binding")
+                children = [self.describe(child, f"databases.{child.label}")
+                            for child in node.value or () if child.label == selected]
+                if children or config.node(f"applications.{code}.databases") is not None:
+                    sections.append(self.element("databases", name, node.attr, children))
+                continue
+            sections.append(self.describe(node, name))
         server = config.node("server")
         if server is not None:
             attributes = {

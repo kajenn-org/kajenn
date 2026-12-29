@@ -76,6 +76,9 @@ class ConfigError(Exception):
 class ConfigurationHandler(ConfigHandler):
     """Read door over an ``asgiconfig`` tree, plus the section→kwargs mapping."""
 
+    # Resolved by the host after registering all application and server databases.
+    auth_database_name: str | None = None
+
     def site_kwargs(self) -> dict[str, Any]:
         """The ``site`` section as server kwargs: ``site_name`` and ``site_home``.
 
