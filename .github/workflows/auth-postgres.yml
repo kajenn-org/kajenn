@@ -5,6 +5,10 @@ on:
     paths:
       - .github/workflows/auth-postgres.yml
       - tests/integration/test_postgres_grant.py
+      - tests/integration/test_asqueel_auth.py
+      - tests/auth_app/test_database_store.py
+      - src/kajenn/config/transport.py
+      - src/kajenn/asgi_server.py
       - src/kajenn/session/**
       - src/kajenn/auth_app/**
 permissions:
@@ -13,6 +17,16 @@ jobs:
   auth-postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: local-test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -26,15 +40,27 @@ jobs:
           echo "start=$(date +%s)" >> "$GITHUB_ENV"
           echo "baseline=$(df -k . | awk 'NR==2{print $3}')" >> "$GITHUB_ENV"
           python -m pip install -U pip
-          python -m pip install -U '.[test,auth-ui]' 'asqueel[postgresql,migration]>=0.12.1' 'asqueel-migration>=0.7.3' --report "$RUNNER_TEMP/packages.json"
+          # Test the public binding from kajenn-org/kajenn-db#37 until it ships.
+          python -m pip install -U '.[test,auth-ui]' 'asqueel[postgresql,migration]>=0.12.1' \
+            'asqueel-migration>=0.7.3' \
+            'kajenn-db[asqueel] @ git+https://github.com/kajenn-org/kajenn-db.git@b96429b6306fc072f4ef485e2d2d802a590c1030' \
+            --report "$RUNNER_TEMP/packages.json"
           python -m pip check
           python - <<'PY'
           import json, os
           from importlib.metadata import version
-          import asqueel
+          import asqueel, kajenn, kajenn_db
+          from kajenn_db.asqueel import AsqueelDbHandler
+          print("Host", version("kajenn"), kajenn.__file__)
+          print("Handler", version("kajenn-db"), kajenn_db.__file__)
+          assert hasattr(AsqueelDbHandler, "asqueel_database")
           print("Loaded", asqueel.__file__)
           for pkg in json.load(open(os.environ["RUNNER_TEMP"] + "/packages.json"))["install"]:
               name = pkg["metadata"]["name"].lower()
+              if name == "kajenn-db":
+                  revision = pkg["download_info"]["vcs_info"]["commit_id"]
+                  print("Adapter revision", revision)
+                  assert revision == "b96429b6306fc072f4ef485e2d2d802a590c1030"
               if name in {"asqueel", "asqueel-migration", "psycopg", "gramlot", "gramlot-py-server"}:
                   print(name, version(name), pkg["download_info"]["archive_info"]["hashes"]["sha256"])
           PY
@@ -45,11 +71,10 @@ jobs:
           ) &
           monitor=$!
           trap 'kill "$monitor"' EXIT
-          pg_virtualenv bash -ec '
-            export KAJENN_TEST_POSTGRES="dbname=postgres"
-            psql -Atc "show server_version"
-            /usr/bin/time -v python -m pytest -q --no-cov tests/auth_app tests/integration/test_postgres_grant.py
-          '
+          export KAJENN_TEST_POSTGRES="postgresql://postgres:local-test@127.0.0.1:5432/postgres"
+          psql "$KAJENN_TEST_POSTGRES" -Atc "show server_version"
+          /usr/bin/time -v python -m pytest -q -rs --no-cov tests/auth_app \
+            tests/integration/test_postgres_grant.py tests/integration/test_asqueel_auth.py
 
       - name: Summarize sampled runner usage
         if: always()
