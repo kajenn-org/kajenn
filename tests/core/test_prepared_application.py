@@ -224,6 +224,12 @@ async def test_three_ways_to_run_an_application_on_one_server(platform):
         await until(lambda: server.is_enabled("hosted"))
         hosted = await pid(server, "/hosted/pid")
         assert hosted not in (None, process.pid, os.getpid())
+        assert server.can_restart_external("hosted")
+        assert not server.can_restart_external("shop")
+        with pytest.raises(ValueError):
+            server.restart_external("shop")
+        assert await pid(server) == process.pid
+        assert await pid(server, "/hosted/pid") == hosted
         process.kill()
         await ended(process)
         await until(lambda: "shop" not in server.kbus_pids)
