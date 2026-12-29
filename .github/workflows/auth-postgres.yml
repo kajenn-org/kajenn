@@ -4,6 +4,7 @@ on:
     branches: [develop]
     paths:
       - .github/workflows/auth-postgres.yml
+      - pyproject.toml
       - tests/integration/test_postgres_grant.py
       - tests/integration/test_asqueel_auth.py
       - tests/auth_app/test_database_store.py
@@ -16,6 +17,9 @@ permissions:
 jobs:
   auth-postgres:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 12
     services:
       postgres:
@@ -39,18 +43,48 @@ jobs:
         run: |
           echo "start=$(date +%s)" >> "$GITHUB_ENV"
           echo "baseline=$(df -k . | awk 'NR==2{print $3}')" >> "$GITHUB_ENV"
-          python -m pip install -U pip
+          nohup bash -c 'while sleep 1; do df -k . | awk "NR==2{print \$3}"; done' >> "$RUNNER_TEMP/usage" 2>/dev/null </dev/null &
+          echo "$!" > "$RUNNER_TEMP/usage-pid"
+          python -m pip install -U pip packaging
+          python -m pip wheel --no-deps . --wheel-dir "$RUNNER_TEMP/candidate"
+          export WHEEL=$(find "$RUNNER_TEMP/candidate" -name 'kajenn-*.whl')
+          python - <<'PY'
+          import hashlib, os, zipfile
+          from email.parser import BytesParser
+          from pathlib import Path
+          from packaging.requirements import Requirement
+          wheel = Path(os.environ["WHEEL"])
+          print("Wheel SHA-256", hashlib.sha256(wheel.read_bytes()).hexdigest(), wheel.name)
+          with zipfile.ZipFile(wheel) as archive:
+              assert "kajenn/auth_app/asqueel_store.py" in archive.namelist()
+              meta, = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
+              fields = BytesParser().parsebytes(archive.read(meta))
+          assert "auth-asqueel" in fields.get_all("Provides-Extra")
+          requirements = [Requirement(r) for r in fields.get_all("Requires-Dist")]
+          assert not any(r.name == "kajenn-db" for r in requirements)
+          driver, = [r for r in requirements if r.name == "asqueel"]
+          assert driver.extras == {"postgresql", "migration"}
+          assert str(driver.specifier) == ">=0.12.1"
+          assert driver.marker and driver.marker.evaluate({"extra": "auth-asqueel"})
+          assert not driver.marker.evaluate({"extra": ""})
+          print("Optional requirement", driver)
+          PY
           # Test the public binding from kajenn-org/kajenn-db#37 until it ships.
-          python -m pip install -U '.[test,auth-ui]' 'asqueel[postgresql,migration]>=0.12.1' \
-            'asqueel-migration>=0.7.3' \
+          python -m pip install -U "${WHEEL}[test,auth-ui,auth-asqueel]" \
             'kajenn-db[asqueel] @ git+https://github.com/kajenn-org/kajenn-db.git@b96429b6306fc072f4ef485e2d2d802a590c1030' \
             --report "$RUNNER_TEMP/packages.json"
           python -m pip check
           python - <<'PY'
           import json, os
-          from importlib.metadata import version
+          import hashlib
+          from pathlib import Path
+          from importlib.metadata import version, distribution
           import asqueel, kajenn, kajenn_db
           from kajenn_db.asqueel import AsqueelDbHandler
+          dist = distribution("kajenn")
+          assert Path(kajenn.__file__).resolve() == dist.locate_file("kajenn/__init__.py").resolve()
+          archive = json.loads(dist.read_text("direct_url.json"))["archive_info"]
+          assert archive["hashes"]["sha256"] == hashlib.sha256(Path(os.environ["WHEEL"]).read_bytes()).hexdigest()
           print("Host", version("kajenn"), kajenn.__file__)
           print("Handler", version("kajenn-db"), kajenn_db.__file__)
           assert hasattr(AsqueelDbHandler, "asqueel_database")
@@ -66,19 +100,23 @@ jobs:
           PY
       - name: Check authentication and scoped grants in a disposable cluster
         run: |
-          (
-            while true; do df -k . | awk 'NR==2{print $3}' >> "$RUNNER_TEMP/usage"; sleep 1; done
-          ) &
-          monitor=$!
-          trap 'kill "$monitor"' EXIT
           export KAJENN_TEST_POSTGRES="postgresql://postgres:local-test@127.0.0.1:5432/postgres"
           psql "$KAJENN_TEST_POSTGRES" -Atc "show server_version"
-          /usr/bin/time -v python -m pytest -q -rs --no-cov tests/auth_app \
+          /usr/bin/time -v python -m pytest -vv -rs -o faulthandler_timeout=55 --cov-report=xml:auth-coverage.xml tests/auth_app \
             tests/integration/test_postgres_grant.py tests/integration/test_asqueel_auth.py
+
+      - name: Include PostgreSQL coverage on the same revision
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          use_oidc: true
+          files: ./auth-coverage.xml
+          disable_search: true
+          fail_ci_if_error: true
 
       - name: Summarize sampled runner usage
         if: always()
         run: |
+          if test -f "$RUNNER_TEMP/usage-pid"; then kill "$(cat "$RUNNER_TEMP/usage-pid")" || true; fi
           echo "Elapsed since install $(( $(date +%s) - start )) s"
           if test -s "$RUNNER_TEMP/usage"; then
             echo "Peak disk delta during tests $(( $(sort -nr "$RUNNER_TEMP/usage" | head -1) - baseline )) KiB"

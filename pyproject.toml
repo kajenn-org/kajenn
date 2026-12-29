@@ -68,6 +68,10 @@ dev = [
     "ruff>=0.1.0",
     "mypy>=1.0",
 ]
+# The optional backend driver. The host chooses its own database handler.
+auth-asqueel = [
+    "asqueel[postgresql,migration]>=0.12.1",
+]
 auth-ui = [
     # kajenn.auth_app.ui: the Gramlot pages of /_auth/ui and the login dialog
     # of protected Gramlot pages. Page.pageAuthTags and the Kajenn login adapter

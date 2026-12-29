@@ -14,17 +14,18 @@
 
 """PostgreSQL contract of the authentication store."""
 
-import json
+import asyncio
 import os
 import secrets
 from contextlib import contextmanager
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from kajenn import AsgiConfigBuilder, AsgiServer
 from kajenn.auth_app import AsqueelAuthStore, AuthApplicationBase
-from tests.conftest import ask_app, running
+from tests.conftest import running
 from tests.external_site import write_site
 
 if not os.environ.get("KAJENN_TEST_POSTGRES"):
@@ -93,6 +94,9 @@ def test_account_and_grants(database):
     assert other.get_user_by_external_id("another", "subject") is None
     assert other.get_user_list_by_email("example@example.org") == [user]
     assert other.get_user_tags("person") == ["A", "B"]
+    assert other.group_list == [{"code": "ops", "tags": ["B", "A"]}]
+    assert other.tag_list == [other.get_tag("B")]
+    assert other.get_tag("unknown") is None
     with pytest.raises(ValueError):
         other.delete_group("ops")
     with pytest.raises(ValueError):
@@ -103,6 +107,8 @@ def test_account_and_grants(database):
     assert other.verify_token(limited)["tags"] == ["B"]
     store.save_group({"code": "ops", "tags": []})
     assert other.verify_token(token)["tags"] == ["A"]
+    assert other.delete_token(limited.removeprefix("gak_").partition("_")[0])
+    assert other.verify_token(limited) is None
     assert store.delete_user("person")
     assert not other.token_list
     assert other.delete_group("ops")
@@ -115,6 +121,9 @@ def test_failed_attempts(database):
     store.save_login_failures(failure)
     store.save_user({"identity": "new", "status": "waiting"})
     assert store.get_login_failures("new") == failure
+    assert store.delete_login_failures("new")
+    assert not store.delete_login_failures("new")
+    store.save_login_failures(failure)
     assert store.delete_user("new")
     assert store.get_login_failures("new") is None
 
@@ -314,11 +323,19 @@ async def test_remote_workers_are_not_given_auth_access(pg_dsn, tmp_path, monkey
         try:
             conn.execute(sql.SQL("GRANT USAGE ON SCHEMA reports TO {}").format(sql.Identifier(role)))
             conn.execute(sql.SQL("GRANT SELECT ON reports.note TO {}").format(sql.Identifier(role)))
-            async with running(str(path)) as server:
+            # A forwarded response needs a real ASGI disconnect after the request
+            # body. Keep one lifespan and exercise the two actual worker processes.
+            async with (
+                asyncio.timeout(60),
+                running(str(path)) as server,
+                httpx.AsyncClient(transport=httpx.ASGITransport(app=server),
+                                  base_url="https://test:8443") as client,
+            ):
+                assert len(set(server.kbus_pids.values())) == 2
                 for code in ("reader", "unrelated"):
-                    response = await ask_app(server, f"/{code}/probe")
-                    assert response["status"] == 200
-                    result = json.loads(response["body"])
+                    response = await client.get(f"/{code}/probe")
+                    assert response.status_code == 200
+                    result = response.json()
                     assert result["host_secret"] is False
                     assert result["reader_secret"] is (code == "reader")
                     if code == "reader":

@@ -113,3 +113,15 @@ def test_unbound_auth_model_cannot_be_exported():
     for project in (dump_configuration, variable_names):
         with pytest.raises(ConfigError, match="bind the _auth database"):
             project(config, "worker")
+
+
+def test_database_store_rejects_connection_parameters():
+    auth = AuthApplicationBase(store={"store_class": AsqueelAuthStore, "dsn": "private"})
+    with pytest.raises(ValueError, match="db_name") as exc:
+        auth.build_store()
+    assert "private" not in str(exc.value)
+
+
+def test_file_store_still_requires_storage():
+    with pytest.raises(RuntimeError, match="server storage"):
+        AuthApplicationBase().build_store()
