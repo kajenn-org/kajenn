@@ -202,16 +202,15 @@ application builds storage-backed stores with `store_class(server.storage, **par
 
 ### Optional PostgreSQL store
 
-`kajenn.auth_app.AsqueelAuthStore` owns the `auth` model. Its server-side
-binding requires an Asqueel handler offering `asqueel_database` from
-[kajenn-db #37](https://github.com/kajenn-org/kajenn-db/pull/37).
-For this trial install the Kajenn candidate wheel with the `auth-asqueel`
-extra. It requests `asqueel[postgresql,migration]>=0.12.1`. The host must
-separately supply the handler from kajenn-db revision
-`b96429b6306fc072f4ef485e2d2d802a590c1030` or a later compatible version.
-The published Kajenn 0.11.0 lacks this extra. The published kajenn-db 0.12.0
-lacks the binding capability. Both trial wheels still carry the existing
-version numbers, so check the builds by revision and digest. Sites using
+`kajenn.auth_app.AsqueelAuthStore` owns the `auth` model. Kajenn 0.12.0
+adds the optional store. The host supplies the database handler separately.
+Its `asqueel_database` API requires kajenn-db 0.13.0 or later.
+
+```shell
+python -m pip install 'kajenn[auth-asqueel]>=0.12.0' 'kajenn-db[asqueel]>=0.13.0'
+```
+
+The extra requires `asqueel[postgresql,migration]>=0.12.1`. Sites using
 the standard file store need no new dependency.
 
 ```python

@@ -1,7 +1,7 @@
 name: Auth PostgreSQL
 on:
   pull_request:
-    branches: [develop]
+    branches: [develop, main]
     paths:
       - .github/workflows/auth-postgres.yml
       - pyproject.toml
@@ -69,9 +69,8 @@ jobs:
           assert not driver.marker.evaluate({"extra": ""})
           print("Optional requirement", driver)
           PY
-          # Test the public binding from kajenn-org/kajenn-db#37 until it ships.
           python -m pip install -U "${WHEEL}[test,auth-ui,auth-asqueel]" \
-            'kajenn-db[asqueel] @ git+https://github.com/kajenn-org/kajenn-db.git@b96429b6306fc072f4ef485e2d2d802a590c1030' \
+            'kajenn-db[asqueel]>=0.13.0' \
             --report "$RUNNER_TEMP/packages.json"
           python -m pip check
           python - <<'PY'
@@ -91,11 +90,7 @@ jobs:
           print("Loaded", asqueel.__file__)
           for pkg in json.load(open(os.environ["RUNNER_TEMP"] + "/packages.json"))["install"]:
               name = pkg["metadata"]["name"].lower()
-              if name == "kajenn-db":
-                  revision = pkg["download_info"]["vcs_info"]["commit_id"]
-                  print("Adapter revision", revision)
-                  assert revision == "b96429b6306fc072f4ef485e2d2d802a590c1030"
-              if name in {"asqueel", "asqueel-migration", "psycopg", "gramlot", "gramlot-py-server"}:
+              if name in {"kajenn-db", "asqueel", "asqueel-migration", "psycopg", "gramlot", "gramlot-py-server"}:
                   print(name, version(name), pkg["download_info"]["archive_info"]["hashes"]["sha256"])
           PY
       - name: Check authentication and scoped grants in a disposable cluster
