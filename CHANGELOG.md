@@ -7,6 +7,17 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-29
+
+### Added
+
+- An administrator can now replace a single connected application child
+  through `POST /_server/applications/restart` or MCP `applications.restart`
+  (#210). Check `can_restart` and a new `pid` in `applications/list` to
+  confirm completion. Connections to the selected child drop during restart.
+  Local, reserved and platform-managed applications are excluded.
+  Inventory access cannot restart an application.
+
 ## [0.12.0] - 2026-12-29
 
 ### Added

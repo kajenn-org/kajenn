@@ -576,6 +576,28 @@ class KBusMixin(KBusServiceMixin):
             self.event_metrics.record_start_failure(code)
         self._relaunch(code, "exited")
 
+    def can_restart_external(self, code: str) -> bool:
+        """Only an enabled, joined child owned by this server can be replaced."""
+        app = self.applications.get(code)
+        if (not isinstance(app, RemoteApplication) or self.is_management(app)
+                or code == AUTHENTICATION_CODE or self.kbus_stopping or not self.is_enabled(code)):
+            return False
+        spawner = self.kbus_spawners.get(app.spawner)
+        connection = self._joined_connections.get(code)
+        return (spawner is not None and spawner.starts_processes
+                and spawner.can_restart(f"application:{code}")
+                and self.kbus_pids.get(code) is not None and connection is not None
+                and self.kbus_dispatcher is not None
+                and self.kbus_dispatcher.connection_id(code) == connection)
+
+    def restart_external(self, code: str) -> None:
+        """Schedule one replacement and revoke the old worker before yielding."""
+        if not self.can_restart_external(code):
+            raise ValueError("application is not ready for restart")
+        # Scheduling is synchronous. Keep the old credential and streams if it fails.
+        self._relaunch(code, "manual")
+        self._cut_off(code)
+
     def _relaunch(self, code: str, cause: str) -> None:
         """Ask the spawner of ``code`` to ensure it again with a new URL, counting ``cause``.
 
@@ -583,10 +605,10 @@ class KBusMixin(KBusServiceMixin):
         """
         if code not in self.applications or self.application_state(code)[1] == REMOVING:
             return
-        self.event_metrics.record_restart(code, cause)
         app = self.external_applications[code]
         self.kbus_spawners[app.spawner].relaunch(
             f"application:{code}", mint=lambda: self._launch_options(app))
+        self.event_metrics.record_restart(code, cause)
 
     def _external_joined(self, code: str, meta: dict[str, Any]) -> None:
         """Index the well-known paths of a process that joined, record its pid, wake its mount.

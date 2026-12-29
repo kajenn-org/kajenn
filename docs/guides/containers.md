@@ -183,6 +183,28 @@ ones. The answer contains `"until": "server_restart"`: the application is still
 in the recipe. To remove it for good, remove it from the recipe and remove its
 container from the platform.
 
+## Restart one child process
+
+Use an identity with `SERVER_ADMIN`. In `GET /_server/applications/list`, a row
+with `can_restart: true` identifies an enabled child started by this server
+and still connected. Record its `pid`. The server never restarts a local app,
+`_server`, `_auth` or a platform-managed `prepared` worker. An inventory-only
+identity granted access to the list receives `can_restart: false` and a null
+`pid`. It cannot issue a restart.
+
+Send `POST /_server/applications/restart` with JSON `{"code":"billing"}`
+or call the MCP tool `applications.restart` with the same argument. Browser
+sessions follow the origin checks used for interactive login. A response of
+`{"code":"billing","state":"restarting"}` acknowledges scheduling. Open
+connections to this child drop. Check for a new PID and `can_restart: true`
+before reporting success. The mount stays registered and can return 503
+until the replacement joins. If it fails to start, check the server log
+before taking recovery action.
+
+An unknown code returns 404, a local or reserved application 400, an
+ineligible worker or a duplicate during replacement 409, and failure to
+schedule 503. A rejected request leaves the current child in place.
+
 ## Metrics
 
 `kajenn_prepared_process_losses_total` in `/_server/metrics` counts the

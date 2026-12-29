@@ -99,6 +99,10 @@ class Spawner:
         """Record that the process of ``role`` joined."""
         raise NotImplementedError
 
+    def can_restart(self, role: str) -> bool:
+        """Whether the server may request a manual restart of this role."""
+        return False
+
     def relaunch(
         self,
         role: str,
@@ -174,6 +178,11 @@ class SubprocessSpawner(Spawner):
 
     def joined(self, role: str) -> None:
         self.joined_at[role] = time.monotonic()
+
+    def can_restart(self, role: str) -> bool:
+        process = self.processes.get(role)
+        return (process is not None and process.returncode is None
+                and role not in self.relaunches)
 
     def relaunch(
         self,

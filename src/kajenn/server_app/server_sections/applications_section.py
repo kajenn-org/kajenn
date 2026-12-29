@@ -21,6 +21,7 @@ attaches under ``applications``:
     ``POST /_server/applications/ready``    the application ``code`` is in working state
     ``POST /_server/applications/disable``  switch the application ``code`` off
     ``POST /_server/applications/enable``   switch it on again, the same instance
+    ``POST /_server/applications/restart``  replace one joined child process
     ``POST /_server/applications/remove``   take the application ``code`` away
     ``GET  /_server/applications/list``     every application, its mount, its state
 
@@ -47,7 +48,7 @@ from typing import TYPE_CHECKING, Any
 from genro_routes import RoutingClass, route
 
 from kajenn.application import BaseApplication
-from kajenn.exceptions import HTTPBadRequest, HTTPException, HTTPNotFound
+from kajenn.exceptions import HTTPBadRequest, HTTPException, HTTPForbidden, HTTPNotFound
 
 if TYPE_CHECKING:
     from ..server_app import ServerApplication
@@ -59,7 +60,7 @@ SERVER_ADMIN_TAG = "SERVER_ADMIN"
 
 
 class ApplicationsSection(RoutingClass):
-    """The ``_server/applications`` mount: ready and list."""
+    """Management of hosted applications and their child processes."""
 
     def __init__(self, application: ServerApplication) -> None:
         self.application = application
@@ -165,10 +166,40 @@ class ApplicationsSection(RoutingClass):
         except ValueError as refused:
             raise HTTPException(409, str(refused)) from refused
 
-    @route(name="list", auth_rule=SERVER_ADMIN_TAG)
-    def application_list(self) -> list[dict[str, Any]]:
-        """Every application in registration order: ``code``, ``mount``, ``state``, ``reason``."""
+    @route(auth_rule=SERVER_ADMIN_TAG, channel_channels="api,mcp", openapi_method="post")
+    async def restart(self, code: str, _request=None) -> dict[str, str]:
+        """Schedule one child replacement. In-flight connections to that child drop.
+
+        Confirm a new joined pid and can_restart in applications/list. A platform
+        owns its prepared workers and the management server cannot restart them.
+        """
+        from kajenn.auth_app.interactive_login import cross_origin_refusal
+
         server = self.application.server
+        if SERVER_ADMIN_TAG not in _request.auth_tags:
+            raise HTTPForbidden("Server administration required")
+        scope = _request.scope
+        channel = scope.get("kajenn.channel", self.application.http_channel)
+        if cross_origin_refusal(scope, server.external_url, channel):
+            raise HTTPForbidden("Cross-origin request refused")
+        if code not in server.applications:
+            raise HTTPNotFound("Unknown application")
+        if code not in server.external_applications or code in ("_server", "_auth"):
+            raise HTTPBadRequest("Expected a remote application")
+        try:
+            server.restart_external(code)
+        except ValueError as exc:
+            raise HTTPException(409, "Application cannot restart now") from exc
+        except RuntimeError as exc:
+            raise HTTPException(503, "Restart scheduling failed") from exc
+        return {"code": code, "state": "restarting"}
+
+    @route(name="list", auth_rule=SERVER_ADMIN_TAG, channel_channels="api,mcp")
+    def application_list(self, _request=None) -> list[dict[str, Any]]:
+        """Report restart eligibility only to an administrator, even with a wider list rule."""
+        server = self.application.server
+        admin = SERVER_ADMIN_TAG in _request.auth_tags
+        remote = server.external_applications
         rows = []
         for code, app in server.applications.items():
             state, reason = server.application_state(code)
@@ -177,5 +208,8 @@ class ApplicationsSection(RoutingClass):
                 "mount": app.code if app.mount is None else app.mount,
                 "state": state,
                 "reason": reason,
+                "remote": code in remote,
+                "pid": server.kbus_pids.get(code) if admin else None,
+                "can_restart": admin and server.can_restart_external(code),
             })
         return rows
