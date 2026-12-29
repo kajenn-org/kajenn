@@ -20,3 +20,4 @@ base server application by subsystem; private implementation helpers are not an 
    websocket
    spa
    server-app
+   workspaces
