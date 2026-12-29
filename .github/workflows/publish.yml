@@ -68,7 +68,7 @@ jobs:
           python -m pip check
           python -m pip list
           python -c 'from importlib.metadata import version; import os; assert "v"+version("kajenn")==os.environ["GITHUB_REF_NAME"] or os.environ["GITHUB_REF_TYPE"]!="tag"'
-          python -m pytest --no-cov -q tests/core/test_{remote_socket_identity,prepared_application,external_application_websocket,spa_application,configuration_transport}.py
+          python -m pytest --no-cov -q tests/core/test_{remote_socket_identity,prepared_application,external_application_websocket,spa_application,configuration_transport}.py tests/server_app/test_restart.py
           python -m pip install "${wheel}[test,auth-ui,auth-asqueel]" 'kajenn-db[asqueel]>=0.13.0'
           python -m pip check
           export WHEEL="$wheel"
