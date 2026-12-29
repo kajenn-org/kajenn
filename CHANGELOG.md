@@ -7,6 +7,20 @@ on [GitHub Releases](https://github.com/kajenn-org/kajenn/releases).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
+### Added
+
+- Store authentication accounts, external identities and grants in PostgreSQL
+  with the optional `AsqueelAuthStore` (#207, #208). Install
+  `kajenn[auth-asqueel]` and `kajenn-db[asqueel]>=0.13.0`. The file store
+  remains the default. Declare the auth model in the shared or dedicated
+  database and review the migration offline before enabling it.
+- When this store is enabled, remote applications receive their own database
+  bindings and any separate server binding selected explicitly. Give workers
+  their own restricted roles before switching from implicit defaults.
+  An unknown database name stops startup. Sessions are unchanged.
+
 ## [0.11.0] - 2026-12-26
 
 ### Breaking

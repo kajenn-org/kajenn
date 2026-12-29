@@ -46,6 +46,8 @@ Configuration, under the application element (``AuthApplicationGrammar``)::
   ``store_class`` is omitted. Without the word: ``FileAuthStore(server.storage)``.
   A hand-built server passes the same dict as the ``store`` kwarg. The store
   is built on first use: a server without storage raises ``RuntimeError``.
+  The optional AsqueelAuthStore instead borrows the configured database
+  during server construction, before any remote applications start.
 - ``login(max_attempts, backoff, password)`` — the lockout policy, defaults 5
   attempts and 30 seconds. ``password=False`` turns the password login off:
   ``/_auth/login`` and an ``Authorization: Basic`` header refuse every
@@ -196,6 +198,7 @@ from kajenn.request import Request
 from kajenn.routed_application import RoutedApplication
 from kajenn.session import Avatar
 
+from .asqueel_store import AsqueelAuthStore
 from .auth_method import AuthMethod, AuthMethodRegistry, PasswordMethod
 from .auth_sections import GroupsSection, TagsSection, TokensSection, UsersSection
 from .auth_sections.tags_section import ADMIN_TAG, NEW_TAG_DEFAULTS
@@ -381,17 +384,27 @@ class AuthApplicationBase(RoutedApplication):
             self._store = self.build_store()
         return self._store
 
+    def bind_store_database(self) -> None:
+        """Resolve the opt-in binding before a worker can receive its configuration."""
+        if self.store_options.get("store_class") is AsqueelAuthStore:
+            self._store = self.build_store()
+            self.server.config.auth_database_name = self.database_name()
+
     def build_store(self) -> AuthStore:
-        """Build ``store_class(server.storage, **params)``; ``FileAuthStore`` by default.
+        """Bind the Asqueel store or build a storage-backed store (FileAuthStore by default).
 
         Raises:
             RuntimeError: The owning server has no storage.
         """
+        options = dict(self.store_options)
+        store_class = options.pop("store_class", None) or FileAuthStore
+        if store_class is AsqueelAuthStore:
+            if options:
+                raise ValueError("Configure the auth database on the server and select it with db_name")
+            return AsqueelAuthStore.for_application(self)
         storage = getattr(self.server, "storage", None)
         if storage is None:
             raise RuntimeError(f"application {self.code!r}: the store needs the server storage")
-        options = dict(self.store_options)
-        store_class = options.pop("store_class", None) or FileAuthStore
         built: AuthStore = store_class(storage, **options)
         return built
 

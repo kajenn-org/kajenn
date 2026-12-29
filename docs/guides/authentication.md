@@ -198,7 +198,83 @@ implements only persistence:
 `get_user_by_external_id(iss, sub)` and `get_user_list_by_email(email)` have a
 body in `AuthStore`, over `user_list`. A database backend may rewrite them with
 a query. A recipe names the backend with `store(store_class=...)`; the
-application builds `store_class(server.storage, **params)` on first use.
+application builds storage-backed stores with `store_class(server.storage, **params)` on first use.
+
+### Optional PostgreSQL store
+
+`kajenn.auth_app.AsqueelAuthStore` owns the `auth` model. Kajenn 0.12.0
+adds the optional store. The host supplies the database handler separately.
+Its `asqueel_database` API requires kajenn-db 0.13.0 or later.
+
+```shell
+python -m pip install 'kajenn[auth-asqueel]>=0.12.0' 'kajenn-db[asqueel]>=0.13.0'
+```
+
+The extra requires `asqueel[postgresql,migration]>=0.12.1`. Sites using
+the standard file store need no new dependency.
+
+```python
+from asqueel import SqlDatabaseConfig
+from kajenn.auth_app import AuthApplicationBase, AsqueelAuthStore
+from kajenn_db.asqueel import AsqueelDbHandler
+
+def auth_model(dsn):
+    model = SqlDatabaseConfig()
+    db = model.source.db("site", implementation="postgres", conninfo=dsn)
+    packages = db.packages()
+    # Declare the other packages of this physical database here too.
+    AsqueelAuthStore.configure(packages)
+    return model
+
+def configure_site(cfg, dsn):
+    databases = cfg.databases(handler_class=AsqueelDbHandler)
+    databases.database(code="default", source=auth_model(dsn))
+    auth = cfg.applications().application(code="_auth", app_class=AuthApplicationBase)
+    auth.store(store_class=AsqueelAuthStore)
+```
+
+Supply the DSN from the server's secret configuration. Keep a single
+complete model per physical database. To use a dedicated database register
+that model under `accounts` and set `db_name="accounts"` on the application.
+The name resolves through `application.database_name()` in order of explicit
+name, application-owned `_auth:default`, then server `default`. An unknown
+name or incompatible handler fails during server construction. The host
+owns the connection lifecycle. Each operation opens its own context.
+Sessions still use the separately configured session store.
+
+#### Before starting the server
+
+With writes stopped, back up the source and verify restore on an isolated
+copy. Offline, construct `AsqueelDb(auth_model(dsn))` using the complete
+model and a migration role. Inspect `migration_plan()`, reject unintended
+changes, call `migrate(expected_plan=plan)` with the reviewed plan, verify
+that the next plan is empty and close the database in a finally block.
+Startup does not perform migrations. Use a separate runtime role with
+access to the auth schema and its rows. Schema names alone enforce no
+access policy. Revoke public access and test grants as each actual role.
+
+The earlier PostgreSQL prototype uses the same tables, identifiers, links
+and token hashes. Replace its model import and store override with the
+configuration above. Check existing identifiers, issuer/subject links,
+grants, token verification and lockout counters before reopening writes.
+Switching from files does not copy records. Keep the file backend until a
+separate verified transfer has preserved records and hashes. For rollback,
+stop writes, reconcile any later changes and restore the previous binding
+and matching data snapshot. Never drop the shared schema or silently switch
+to an empty store.
+
+#### Application processes
+
+With this store active the host filters server database descriptors before
+encoding a worker configuration or collecting environment variables. A child
+with no binding receives no server databases. Give a worker its own
+application database or select a different registered name explicitly with
+`db_name`. A separate binding may address the same physical database using a
+restricted role and a worker-specific model. An explicit reference to the
+host auth binding is refused. Reusing the host DSN under another name or
+including its secrets in the child's environment defeats isolation. Do not
+reuse them. Review existing workers that used implicit server databases
+before opting in. Local applications still run in the server's trust domain.
 
 ### Data of earlier versions
 

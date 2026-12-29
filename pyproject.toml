@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kajenn"
-version = "0.11.0"
+version = "0.12.0"
 description = "ASGI server with sessions, authentication, websocket channels, tasks, MCP, storage and a base server application included"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -67,6 +67,10 @@ dev = [
     "kajenn[test]",
     "ruff>=0.1.0",
     "mypy>=1.0",
+]
+# The optional backend driver. The host chooses its own database handler.
+auth-asqueel = [
+    "asqueel[postgresql,migration]>=0.12.1",
 ]
 auth-ui = [
     # kajenn.auth_app.ui: the Gramlot pages of /_auth/ui and the login dialog

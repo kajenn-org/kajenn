@@ -23,12 +23,14 @@ the subpackage ``kajenn.auth_app``; ``kajenn`` exports `AuthApplicationBase`,
 `AuthStore` and `FileAuthStore`.
 """
 
+from .asqueel_store import AsqueelAuthStore
 from .auth_app import AuthApplicationBase, AuthApplicationGrammar
 from .auth_method import AuthMethod, AuthMethodRegistry, PasswordMethod
 from .auth_store import AuthStore, FileAuthStore
 from .oidc_method import OidcMethod
 
 __all__ = [
+    "AsqueelAuthStore",
     "AuthApplicationBase",
     "AuthApplicationGrammar",
     "AuthMethod",

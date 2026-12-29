@@ -165,6 +165,10 @@ class AsgiServer(
         self._external_url: str | None = external_url.rstrip("/") if external_url else None
         super().__init__(**kwargs)
         self._register_configured_databases(self.config)
+        auth = self.applications.get(AUTHENTICATION_CODE)
+        bind = getattr(auth, "bind_store_database", None)
+        if bind is not None:
+            bind()
         self._removals: dict[str, asyncio.Task[None]] = {}
         self.watch_applications()
 

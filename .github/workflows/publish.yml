@@ -10,6 +10,16 @@ jobs:
   build:
     name: Build distribution
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: local-test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -43,6 +53,10 @@ jobs:
 
       - name: Build package
         run: |
+          echo "start=$(date +%s)" >> "$GITHUB_ENV"
+          echo "baseline=$(df -k . | awk 'NR==2{print $3}')" >> "$GITHUB_ENV"
+          nohup bash -c 'while sleep 1; do df -k . | awk "NR==2{print \$3}"; done' >> "$RUNNER_TEMP/usage" 2>/dev/null </dev/null &
+          echo "$!" > "$RUNNER_TEMP/usage-pid"
           python -m build
           python -m twine check dist/*
           sha256sum dist/*
@@ -55,7 +69,33 @@ jobs:
           python -m pip list
           python -c 'from importlib.metadata import version; import os; assert "v"+version("kajenn")==os.environ["GITHUB_REF_NAME"] or os.environ["GITHUB_REF_TYPE"]!="tag"'
           python -m pytest --no-cov -q tests/core/test_{remote_socket_identity,prepared_application,external_application_websocket,spa_application,configuration_transport}.py
+          python -m pip install "${wheel}[test,auth-ui,auth-asqueel]" 'kajenn-db[asqueel]>=0.13.0'
+          python -m pip check
+          export WHEEL="$wheel"
+          python - <<'PY'
+          import hashlib, json, os
+          from importlib.metadata import distribution, version
+          from pathlib import Path
+          import kajenn
+          dist = distribution("kajenn")
+          assert Path(kajenn.__file__).resolve() == dist.locate_file("kajenn/__init__.py").resolve()
+          archive = json.loads(dist.read_text("direct_url.json"))["archive_info"]
+          assert archive["hashes"]["sha256"] == hashlib.sha256(Path(os.environ["WHEEL"]).read_bytes()).hexdigest()
+          for name in ("kajenn", "kajenn-db", "asqueel", "asqueel-migration", "psycopg"):
+              print(name, version(name))
+          PY
+          export KAJENN_TEST_POSTGRES="postgresql://postgres:local-test@127.0.0.1:5432/postgres"
+          python -m pytest --no-cov -q tests/auth_app/test_database_store.py tests/integration/test_asqueel_auth.py
           df -h .
+
+      - name: Record distribution build and test usage
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/usage-pid"; then kill "$(cat "$RUNNER_TEMP/usage-pid")" || true; fi
+          echo "Elapsed since build start $(( $(date +%s) - start )) s"
+          if test -s "$RUNNER_TEMP/usage"; then
+            echo "Peak disk delta $(( $(sort -nr "$RUNNER_TEMP/usage" | head -1) - baseline )) KiB"
+          fi
 
       - name: Upload distribution artifacts
         uses: actions/upload-artifact@v7.0.2
